@@ -1,7 +1,7 @@
 # Use Cases
 
 **Project:** GroupMe Scheduled-Send Web App
-**Version:** 0.1
+**Version:** 0.2
 
 ---
 
@@ -14,6 +14,7 @@ Use cases are identified as `UC-<AREA>-<slug>`. The area codes are listed in sec
 | Date | Version | Description | Author |
 |---|---|---|---|
 | 2026-09-23 | 0.1 | Initial use cases based on the end-to-end flow in the README | Kanta Endo |
+| 2026-12-24 | 0.2 | Browser-only Setup: AUTH and BOT steps run on the Setup Page, the Backend only stores and sends Scheduled Messages. Removed Session steps and Bot records. Added the Sending status to `UC-SND-send-scheduled-message`. | Kanta Endo |
 
 ---
 
@@ -23,9 +24,11 @@ Use cases are identified as `UC-<AREA>-<slug>`. The area codes are listed in sec
 
 This document describes what a User can accomplish with the GroupMe Scheduled-Send Web App, and what the Scheduler does on its own. It is detailed enough for a developer to know what to build and for a tester to know what to check. Terms with capitals are defined in the [project glossary](project-glossary.md). Requirement identifiers point to the [SRS](software-requirements-specification.md).
 
+In the scenarios, **the Setup Page** means the JavaScript running in the User's browser, and **the Backend** means the server. Steps always say which one acts, because only the Setup Page ever holds the Access Token.
+
 ### 1.2 Scope
 
-This document covers the areas `AUTH`, `BOT`, `MSG`, and `SND`, which together are the full Setup-and-send flow described in the README. It does not yet specify viewing, editing, or cancelling Pending Scheduled Messages after Setup, because whether that is in scope is not decided (SRS section 4).
+This document covers the areas `AUTH`, `BOT`, `MSG`, and `SND`, which together are the full Setup-and-send flow described in the README. It does not yet specify viewing or cancelling Pending Scheduled Messages, because whether that is in scope is not decided (OI-1).
 
 ---
 
@@ -56,18 +59,22 @@ Every use case below has these fields, in this order:
 
 | Area code | Feature area | Use cases |
 |---|---|---|
-| AUTH | Authentication and Sessions | `UC-AUTH-log-in` |
+| AUTH | Logging in | `UC-AUTH-log-in` |
 | BOT | Group and Bot setup | `UC-BOT-choose-group`, `UC-BOT-select-existing-bot`, `UC-BOT-create-bot` |
 | MSG | Scheduled Messages | `UC-MSG-schedule-message` |
 | SND | Sending | `UC-SND-send-scheduled-message` |
 
-Possible use cases whose scope is not decided yet, so they are not specified: viewing Pending Scheduled Messages and cancelling one (these would be in `MSG`).
+Possible use cases whose scope is not decided yet, so they are not specified: viewing a Pending Scheduled Message and cancelling it (these would be in `MSG`, see OI-1).
+
+### What "the Access Token is lost" means
+
+Several extensions below say the Access Token is lost. That happens whenever the Setup Page is reloaded, closed, or navigated away from, because the token lives only in the page's memory (`SEC-token-browser-only`). The User then logs in again with `UC-AUTH-log-in`. If they are still signed in to GroupMe, that takes one click.
 
 ---
 
 ## 4. Use Cases
 
-## AUTH: Authentication and Sessions
+## AUTH: Logging in
 
 ### UC-AUTH-log-in: The User logs in with GroupMe
 
@@ -75,64 +82,59 @@ Possible use cases whose scope is not decided yet, so they are not specified: vi
 **Created By:** Kanta Endo
 **Date Created:** 2026-09-23
 **Primary Actor:** User
-**Secondary Actors:** GroupMe (OAuth)
-**Trigger:** The User chooses to log in with GroupMe.
-**Description:** The User gives the system temporary access to their GroupMe account so that Setup can happen. The system keeps the Access Token only inside a Session that expires on its own.
+**Secondary Actors:** GroupMe (OAuth, Users API)
+**Trigger:** The User chooses "Log in with GroupMe" on the landing page.
+**Description:** The User gives the Setup Page temporary access to their GroupMe account so that Setup can happen. The Access Token stays in the Setup Page's memory and never reaches the Backend.
 
 **Preconditions:**
 
-- PRE-1. The browser does not have a valid Session.
+- PRE-1. The browser has JavaScript enabled (`AS-javascript-enabled`).
 
 **Postconditions:**
 
-- POST-1. A Session exists that holds the User's verified Access Token and has the Session TTL.
-- POST-2. The browser holds a cookie with only the Session ID.
-- POST-3. The Access Token is not stored anywhere else.
+- POST-1. The Setup Page holds the User's verified Access Token in memory.
+- POST-2. The browser's address bar and history entry no longer contain the Access Token.
+- POST-3. The Access Token is not stored anywhere and has not been sent to the Backend.
 
 **Main Success Scenario:**
 
-1. The User chooses to log in with GroupMe.
-2. The system sends the browser to GroupMe's authorization page.
+1. The User chooses "Log in with GroupMe".
+2. The landing page sends the browser to GroupMe's authorization page.
 3. The User signs in to GroupMe, if they are not signed in already, and authorizes the app.
-4. GroupMe sends the browser to the system's callback URL with an Access Token.
-5. The system checks the Access Token with GroupMe.
-6. The system creates a Session holding the Access Token, with the Session TTL, and sets the session cookie.
-7. The system starts `UC-BOT-choose-group`.
+4. GroupMe sends the browser to the Setup Page with an Access Token in the URL.
+5. The Setup Page reads the Access Token into memory and removes it from the URL.
+6. The Setup Page checks the Access Token by fetching the User's profile from GroupMe.
+7. The Setup Page shows the User's GroupMe name and a Done control.
+8. The Setup Page starts `UC-BOT-choose-group`.
 
 **Extensions:**
 
-- **PRE-1a. The browser already has a valid Session:**
-    - PRE-1a1. The system skips login and starts `UC-BOT-choose-group`.
 - **3a. The User declines authorization or leaves GroupMe's page:**
-    - 3a1. No Session is created. If the browser comes back to the system, it shows the login page again.
-- **4a. The callback request has no Access Token:**
-    - 4a1. The system creates no Session, shows a login-failed message, and offers to go back to step 1.
-- **5a. GroupMe rejects the Access Token:**
-    - 5a1. The system throws the token away without storing it, shows a login-failed message, and offers to go back to step 1.
-- **5b. GroupMe cannot be reached or times out:**
-    - 5b1. The system throws the token away, tells the User that GroupMe is unavailable, and offers to go back to step 1.
-- **6a. The Session store is unavailable:**
-    - 6a1. The system throws the token away, creates no Session, and tells the User to try again later.
+    - 3a1. No token is issued. If the browser comes back, the landing page is shown.
+- **4a. The Setup Page is loaded without an Access Token in the URL:**
+    - 4a1. The Setup Page shows the login step and offers to go back to step 1.
+- **6a. GroupMe rejects the Access Token:**
+    - 6a1. The Setup Page discards the token, shows a login-failed message, and offers to go back to step 1.
+- **6b. GroupMe cannot be reached or times out:**
+    - 6b1. The Setup Page keeps the token in memory, tells the User that GroupMe is unavailable, and offers to retry step 6.
+- **7a. The name shown is not the User's own GroupMe account (for example, someone tricked the browser into loading the Setup Page with their token):**
+    - 7a1. The User chooses Done. The Setup Page discards the token. Nothing was sent to the Backend.
 
 **Priority:** High
-**Frequency of Use:** Once for every Scheduled Message a User creates (see Open Issues).
-**Requirements:** `FR-AUTH-oauth-redirect`, `FR-AUTH-verify-token`, `SEC-session-ttl`, `SEC-token-not-persisted`, `SEC-token-not-logged`, `SEC-redis-no-persistence`, `SEC-session-cookie`, `SEC-https-only`, `SI-groupme-oauth`
+**Frequency of Use:** Once per visit. One login allows any number of Scheduled Messages until the Access Token is lost.
+**Requirements:** `FR-AUTH-oauth-redirect`, `FR-AUTH-read-token`, `FR-AUTH-verify-token`, `FR-AUTH-revoked-token`, `UI-logged-in-as`, `SEC-token-browser-only`, `SEC-callback-not-logged`, `SEC-referrer-policy`, `SEC-content-security-policy`, `SEC-escape-groupme-data`, `SEC-https-only`, `SI-groupme-oauth`, `SI-groupme-users`
 
 **Associated Information:**
 
 | Property name | Data type | Validation rule | Security or access concerns | Glossary reference |
 |---|---|---|---|---|
-| access token | string | Required. Checked with GroupMe before a Session is created. | Kept only in the Session. Never logged, and never in any response the system sends. | Access Token |
-| session ID | opaque string | Generated by the system, random | `HttpOnly`, `Secure`, `SameSite=Lax` cookie | Session |
+| access token | string | Required. Checked with GroupMe in step 6. | Only in Setup Page memory. Never stored, never logged, never sent to the Backend. | Access Token |
 
-On any failure in steps 4 to 6, no Session exists afterwards and the token is not kept anywhere.
+On any failure, the Backend has received nothing.
 
 **Related Use Cases:** `UC-BOT-choose-group`: Choose a Group.
 **Assumptions:** `AS-user-has-groupme-account`. GroupMe sends the Access Token to the callback URL as a query parameter.
-**Open Issues:**
-
-- GroupMe's authorization URL does not document a `state` parameter. How does the system protect against login CSRF, where an attacker gets a victim's browser to complete the callback with the attacker's token?
-- Is the User expected to log in again for every message, or should one Setup allow scheduling several messages before the Token Wipe?
+**Open Issues:** none
 
 ---
 
@@ -145,41 +147,39 @@ On any failure in steps 4 to 6, no Session exists afterwards and the token is no
 **Date Created:** 2026-09-23
 **Primary Actor:** User
 **Secondary Actors:** GroupMe (Groups API)
-**Trigger:** `UC-AUTH-log-in` finishes, or the User goes back to the Group list during Setup.
+**Trigger:** `UC-AUTH-log-in` finishes, or the User chooses a different Group during Setup.
 **Description:** The User picks the Group the Scheduled Message will go to.
 
 **Preconditions:**
 
-- PRE-1. The browser has a valid Session that holds an Access Token.
+- PRE-1. The Setup Page holds an Access Token.
 
 **Postconditions:**
 
-- POST-1. The Session records the chosen Group's ID and name.
+- POST-1. The Setup Page remembers the chosen Group's ID and name in memory.
 
 **Main Success Scenario:**
 
-1. The system gets from GroupMe every Group the User belongs to, using the Session's Access Token.
-2. The system shows the Groups by name.
+1. The Setup Page gets from GroupMe every Group the User belongs to, using the Access Token.
+2. The Setup Page shows the Groups by name.
 3. The User selects a Group.
-4. The system records the chosen Group in the Session.
-5. The system shows the Bot choice: select an existing Bot (`UC-BOT-select-existing-bot`) or create a new one (`UC-BOT-create-bot`).
+4. The Setup Page remembers the chosen Group.
+5. The Setup Page shows the Bot choice: select an existing Bot (`UC-BOT-select-existing-bot`) or create a new one (`UC-BOT-create-bot`).
 
 **Extensions:**
 
 - **1a. The User belongs to no Groups:**
-    - 1a1. The system says there are no Groups to schedule to. The use case ends.
+    - 1a1. The Setup Page says there are no Groups to schedule to. The use case ends.
 - **1b. GroupMe rejects the Access Token (it was revoked):**
-    - 1b1. The system ends the Session and sends the browser to `UC-AUTH-log-in`.
+    - 1b1. The Setup Page discards the token and starts `UC-AUTH-log-in`.
 - **1c. GroupMe cannot be reached or times out:**
-    - 1c1. The system tells the User that GroupMe is unavailable and offers to retry step 1.
-- **3a. The Session has expired by the time the User selects a Group:**
-    - 3a1. The system sends the browser to `UC-AUTH-log-in`.
-- **3b. The submitted Group is not one of the User's Groups (for example, a tampered request):**
-    - 3b1. The system rejects the selection and goes back to step 2.
+    - 1c1. The Setup Page tells the User that GroupMe is unavailable and offers to retry step 1.
+- **\*a. The Access Token is lost (page reloaded or closed):**
+    - \*a1. The User starts again with `UC-AUTH-log-in`.
 
 **Priority:** High
-**Frequency of Use:** Once per Setup.
-**Requirements:** `FR-AUTH-require-session`, `FR-AUTH-revoked-token`, `FR-GRP-all-groups`, `SI-groupme-groups`, `SI-groupme-unavailable`
+**Frequency of Use:** Once per Group the User schedules to.
+**Requirements:** `FR-AUTH-revoked-token`, `FR-GRP-all-groups`, `SEC-escape-groupme-data`, `SI-groupme-groups`, `SI-groupme-unavailable`
 
 **Associated Information:**
 
@@ -187,13 +187,13 @@ Display strategy: Group name. Sort order: as GroupMe returns them.
 
 | Property name | Data type | Validation rule | Security or access concerns | Glossary reference |
 |---|---|---|---|---|
-| group ID | string | Required. Must be one of the Groups returned in step 1. | Only the User's own Groups | Group |
+| group ID | string | Required. One of the Groups returned in step 1. | Only the User's own Groups | Group |
 
-Nothing is persisted, so there is nothing to roll back on failure.
+Nothing is stored, so there is nothing to roll back on failure.
 
 **Related Use Cases:** `UC-AUTH-log-in`, `UC-BOT-select-existing-bot`, `UC-BOT-create-bot`.
 **Assumptions:** none
-**Open Issues:** Should Groups be searchable or sorted by name for Users who belong to many Groups?
+**Open Issues:** Should Groups be searchable or sorted by name for Users who belong to many Groups (OI-19)?
 
 ### UC-BOT-select-existing-bot: The User selects an existing Bot
 
@@ -207,41 +207,35 @@ Nothing is persisted, so there is nothing to roll back on failure.
 
 **Preconditions:**
 
-- PRE-1. The browser has a valid Session that holds an Access Token.
-- PRE-2. The Session records a chosen Group.
+- PRE-1. The Setup Page holds an Access Token.
+- PRE-2. The Setup Page has a chosen Group.
 
 **Postconditions:**
 
-- POST-1. A Bot record for the selected Bot exists in the database.
-- POST-2. The Session records the selected Bot.
+- POST-1. The Setup Page remembers the selected Bot's ID and name in memory.
 
 **Main Success Scenario:**
 
-1. The system gets from GroupMe the Bots the User owns, using the Session's Access Token.
-2. The system shows only the Bots that belong to the chosen Group, by name.
+1. The Setup Page gets from GroupMe the Bots the User owns, using the Access Token.
+2. The Setup Page shows only the Bots that belong to the chosen Group, by name.
 3. The User selects a Bot.
-4. The system stores a Bot record (Bot ID, Group ID, Group name, Bot name) if one does not already exist, and records the selection in the Session.
-5. The system starts `UC-MSG-schedule-message`.
+4. The Setup Page remembers the selected Bot.
+5. The Setup Page starts `UC-MSG-schedule-message`.
 
 **Extensions:**
 
 - **1a. GroupMe rejects the Access Token:** as `UC-BOT-choose-group` 1b.
 - **1b. GroupMe cannot be reached or times out:**
-    - 1b1. The system tells the User that GroupMe is unavailable and offers to retry step 1.
+    - 1b1. The Setup Page tells the User that GroupMe is unavailable and offers to retry step 1.
 - **2a. The User owns no Bots in the chosen Group:**
-    - 2a1. The system says so and offers `UC-BOT-create-bot`.
+    - 2a1. The Setup Page says so and offers `UC-BOT-create-bot`.
 - **3a. The User decides to create a new Bot instead:**
-    - 3a1. The system starts `UC-BOT-create-bot`.
-- **3b. The Session has expired:**
-    - 3b1. The system sends the browser to `UC-AUTH-log-in`.
-- **3c. The submitted Bot is not one of the Bots shown in step 2:**
-    - 3c1. The system rejects the selection and goes back to step 2.
-- **4a. The database is unavailable:**
-    - 4a1. The system stores nothing, tells the User to try again, and stays at step 2.
+    - 3a1. The Setup Page starts `UC-BOT-create-bot`.
+- **\*a. The Access Token is lost:** as `UC-BOT-choose-group` \*a.
 
 **Priority:** High
-**Frequency of Use:** Once per Setup, when the User already has a Bot in the Group.
-**Requirements:** `FR-AUTH-require-session`, `FR-AUTH-revoked-token`, `FR-BOT-filter-by-group`, `SEC-bot-id-confidential`, `SI-groupme-bots`, `SI-groupme-unavailable`
+**Frequency of Use:** Once per Group, when the User already has a Bot there.
+**Requirements:** `FR-AUTH-revoked-token`, `FR-BOT-filter-by-group`, `SEC-escape-groupme-data`, `SI-groupme-bots`, `SI-groupme-unavailable`
 
 **Associated Information:**
 
@@ -249,7 +243,9 @@ Display strategy: Bot name. Sort order: Bot name, ascending.
 
 | Property name | Data type | Validation rule | Security or access concerns | Glossary reference |
 |---|---|---|---|---|
-| bot | reference | Required. Must be one of the Bots shown in step 2. | The Bot ID is confidential. The page should refer to Bots by a reference that is not the Bot ID. | Bot, Bot ID |
+| bot | reference | Required. One of the Bots shown in step 2. | The Bot ID is confidential. The page does not display it. | Bot, Bot ID |
+
+Nothing is stored, so there is nothing to roll back on failure.
 
 **Related Use Cases:** `UC-BOT-choose-group`, `UC-BOT-create-bot`, `UC-MSG-schedule-message`.
 **Assumptions:** GroupMe lists only Bots the User created, so Bots other Group members created are not offered.
@@ -267,58 +263,54 @@ Display strategy: Bot name. Sort order: Bot name, ascending.
 
 **Preconditions:**
 
-- PRE-1. The browser has a valid Session that holds an Access Token.
-- PRE-2. The Session records a chosen Group.
+- PRE-1. The Setup Page holds an Access Token.
+- PRE-2. The Setup Page has a chosen Group.
 
 **Postconditions:**
 
 - POST-1. A new Bot exists in the chosen Group on GroupMe.
-- POST-2. A Bot record for it exists in the database.
-- POST-3. The Session records the new Bot as selected.
+- POST-2. The Setup Page remembers the new Bot as selected.
 
 **Main Success Scenario:**
 
-1. The system asks for a Bot name.
-2. The User enters a name and confirms.
-3. The system validates the name.
-4. The system creates the Bot in the chosen Group through GroupMe, using the Session's Access Token and no callback URL.
-5. The system stores a Bot record and records the new Bot as selected in the Session.
-6. The system starts `UC-MSG-schedule-message`.
+1. The Setup Page asks for a Bot name, suggesting the User's GroupMe name.
+2. The User accepts or changes the name and confirms.
+3. The Setup Page validates the name.
+4. The Setup Page creates the Bot in the chosen Group through GroupMe, using the Access Token and no callback URL.
+5. The Setup Page remembers the new Bot as selected.
+6. The Setup Page starts `UC-MSG-schedule-message`.
 
 **Extensions:**
 
 - **2a. The User cancels:**
-    - 2a1. The system goes back to the Bot choice in `UC-BOT-choose-group` step 5.
-- **2b. The Session has expired:**
-    - 2b1. The system sends the browser to `UC-AUTH-log-in`.
+    - 2a1. The Setup Page goes back to the Bot choice in `UC-BOT-choose-group` step 5.
 - **3a. The name is empty or not valid:**
-    - 3a1. The system shows what is wrong and goes back to step 1, keeping what the User typed.
+    - 3a1. The Setup Page shows what is wrong and goes back to step 1, keeping what the User typed.
 - **4a. GroupMe rejects the request:**
-    - 4a1. The system stores nothing, shows GroupMe's reason when there is one, and goes back to step 1.
+    - 4a1. The Setup Page shows GroupMe's reason when there is one, and goes back to step 1.
 - **4b. GroupMe rejects the Access Token:** as `UC-BOT-choose-group` 1b.
 - **4c. GroupMe times out:**
-    - 4c1. The Bot may or may not have been created. The system stores nothing, tells the User this, and offers `UC-BOT-select-existing-bot` so they can check before trying again.
-- **5a. The database is unavailable after GroupMe created the Bot:**
-    - 5a1. The Bot exists on GroupMe but not in the system. The system tells the User to try again and offers `UC-BOT-select-existing-bot`, which will list the new Bot.
+    - 4c1. The Bot may or may not have been created. The Setup Page tells the User this and offers `UC-BOT-select-existing-bot` so they can check before trying again.
+- **\*a. The Access Token is lost:** as `UC-BOT-choose-group` \*a.
 
 **Priority:** High
 **Frequency of Use:** At most once per Group per User, if Users reuse Bots.
-**Requirements:** `FR-AUTH-require-session`, `FR-AUTH-revoked-token`, `FR-BOT-no-callback`, `SEC-bot-id-confidential`, `SI-groupme-bots`, `SI-groupme-unavailable`
+**Requirements:** `FR-AUTH-revoked-token`, `FR-BOT-no-callback`, `FR-BOT-default-name`, `SI-groupme-bots`, `SI-groupme-unavailable`
 
 **Associated Information:**
 
 | Property name | Data type | Validation rule | Security or access concerns | Glossary reference |
 |---|---|---|---|---|
-| bot name | string | Required, not blank. Maximum length is GroupMe's limit (to be confirmed). | Visible to every member of the Group | Bot |
+| bot name | string | Required, not blank. Maximum length is GroupMe's limit (OI-16). | Visible to every member of the Group | Bot |
 
-Failures leave either nothing, or a Bot on GroupMe with no record in the system (4c, 5a). The second case is recovered through `UC-BOT-select-existing-bot`. The system never rolls back a Bot on GroupMe.
+The only possible partial result is a Bot on GroupMe that the Setup Page did not learn about (4c). `UC-BOT-select-existing-bot` lists it. The system never deletes a Bot on GroupMe.
 
 **Related Use Cases:** `UC-BOT-choose-group`, `UC-BOT-select-existing-bot`, `UC-MSG-schedule-message`.
 **Assumptions:** Any member of a Group can add a Bot to it.
 **Open Issues:**
 
-- Should the User be able to set an avatar image for the Bot?
-- What is GroupMe's maximum length for a Bot name?
+- Should the User be able to set an avatar image for the Bot (OI-17)?
+- What is GroupMe's maximum length for a Bot name (OI-16)?
 
 ---
 
@@ -330,64 +322,71 @@ Failures leave either nothing, or a Bot on GroupMe with no record in the system 
 **Created By:** Kanta Endo
 **Date Created:** 2026-09-23
 **Primary Actor:** User
-**Secondary Actors:** none
+**Secondary Actors:** Backend
 **Trigger:** A Bot has been selected or created during Setup.
-**Description:** The User writes a message and chooses a future Send Time. The system stores it as a Scheduled Message and then wipes the Access Token, which ends Setup.
+**Description:** The User writes a message and chooses a future Send Time. The Setup Page sends the Bot ID, text and Send Time to the Backend, which stores it as a Scheduled Message. The Access Token is not sent.
 
 **Preconditions:**
 
-- PRE-1. The browser has a valid Session that holds an Access Token.
-- PRE-2. The Session records a selected Bot, and that Bot has a record in the database.
+- PRE-1. The Setup Page has a selected Bot.
 
 **Postconditions:**
 
-- POST-1. A Scheduled Message with status Pending exists for the selected Bot, and its scheduler job is registered.
-- POST-2. The Access Token no longer exists in the Session store.
+- POST-1. A Scheduled Message with status Pending exists in the Backend for the selected Bot ID.
+- POST-2. The Backend has not received the Access Token.
 
 **Main Success Scenario:**
 
-1. The system shows a message composer with the chosen Group's name, the Bot's name, a text field, and a Send Time field in the User's time zone.
+1. The Setup Page shows a message composer with the chosen Group's name, the Bot's name, a text field, and a Send Time field labeled with the User's time zone.
 2. The User enters the text and the Send Time and submits.
-3. The system validates the text and the Send Time.
-4. The system stores the Scheduled Message with status Pending, converts the Send Time to UTC, and registers its scheduler job, all as one unit.
-5. The system deletes the Access Token from the Session.
-6. The system shows a confirmation with the Group, the Bot, the text, and the Send Time in the User's time zone.
+3. The Setup Page validates the text and the Send Time.
+4. The Setup Page converts the Send Time to UTC and sends the Bot ID, text, Send Time and time zone name to the Backend.
+5. The Backend validates the request and stores the Scheduled Message with status Pending.
+6. The Setup Page shows a confirmation with the Group, the Bot, the text, and the Send Time in the User's time zone.
+7. The Setup Page offers to schedule another message (back to step 1 with the same Bot, or `UC-BOT-choose-group` for another Group) or Done.
+8. The User chooses Done. The Setup Page discards the Access Token and shows the landing page.
 
 **Extensions:**
 
 - **2a. The User leaves without submitting:**
-    - 2a1. Nothing is stored. The Session and its Access Token expire when the Session TTL runs out.
+    - 2a1. Nothing is stored. The Access Token is lost with the page.
 - **3a. The text is empty, only whitespace, or too long:**
-    - 3a1. The system shows what is wrong and goes back to step 1, keeping what the User entered.
-- **3b. The Send Time is missing, not valid, or not in the future:**
-    - 3b1. The system shows what is wrong and goes back to step 1, keeping what the User entered.
-- **3c. The Session has expired before submission:**
-    - 3c1. The system sends the browser to `UC-AUTH-log-in`. What the User typed is lost.
-- **4a. The database is unavailable:**
-    - 4a1. Nothing is stored and the Access Token is **not** wiped, because Setup did not finish. The system tells the User to try again, and goes back to step 1 with what they entered.
-- **5a. The Session store is unavailable when the system tries the Token Wipe:**
-    - 5a1. The Scheduled Message stays stored. The token still expires when the Session TTL runs out. The system shows the confirmation and records the error without the token in it.
+    - 3a1. The Setup Page shows what is wrong and goes back to step 1, keeping what the User entered.
+- **3b. The Send Time is missing, not valid, not in the future, or too far in the future:**
+    - 3b1. The Setup Page shows what is wrong and goes back to step 1, keeping what the User entered.
+- **4a. The Backend cannot be reached or times out:**
+    - 4a1. The Setup Page tells the User the message may not have been scheduled and offers to retry. (A retry could store it twice. See OI-1: without a way to view Pending messages, the User can't check.)
+- **5a. The Backend rejects the request as not valid:**
+    - 5a1. The Setup Page shows the Backend's reason and goes back to step 1, keeping what the User entered.
+- **5b. The Backend rejects the request because a rate limit was reached:**
+    - 5b1. The Setup Page tells the User to try again later.
+- **5c. The database is unavailable:**
+    - 5c1. The Backend stores nothing and returns an error. The Setup Page tells the User to try again and goes back to step 1 with what they entered.
+- **8a. The User closes the tab instead of choosing Done:**
+    - 8a1. The Access Token is lost with the page, which has the same effect.
 
 **Priority:** High
-**Frequency of Use:** Once per Setup. This is the goal of the whole Setup flow.
-**Requirements:** `FR-AUTH-require-session`, `FR-MSG-future-send-time`, `FR-MSG-text-length`, `FR-MSG-atomic-schedule`, `DI-send-time-utc`, `UI-local-time-display`, `SEC-token-wipe`, `SEC-session-ttl`
+**Frequency of Use:** Once per Scheduled Message. This is the goal of the whole Setup flow.
+**Requirements:** `FR-AUTH-done`, `FR-MSG-api-fields`, `FR-MSG-bot-id-format`, `FR-MSG-future-send-time`, `FR-MSG-max-horizon`, `FR-MSG-text-length`, `FR-MSG-client-validation`, `DI-send-time-utc`, `UI-local-time-display`, `UI-schedule-another`, `SEC-token-browser-only`, `SEC-bot-id-confidential`, `SEC-rate-limit`, `SI-backend-api`
 
 **Associated Information:**
 
 | Property name | Data type | Validation rule | Security or access concerns | Glossary reference |
 |---|---|---|---|---|
+| bot ID | string | Required. `FR-MSG-bot-id-format`. | Confidential. Sent to the Backend over HTTPS, never logged. | Bot ID |
 | text | string | Required. At least 1 character after trimming, and no longer than GroupMe's maximum for Bot posts (`FR-MSG-text-length`). | Posted publicly into the Group | Scheduled Message |
-| send time | date and time, in the User's time zone | Required. Must be later than the moment the system receives it. | none | Send Time |
+| send time | UTC instant, entered as a date and time in the User's time zone | Required. In the future, and no more than _[N]_ days ahead. | none | Send Time |
+| time zone | IANA name | Required. | none | Send Time |
 
-Step 4 either happens completely or not at all. Step 5 happens only after step 4 has succeeded.
+Step 5 either stores the Scheduled Message or stores nothing.
 
 **Related Use Cases:** `UC-BOT-select-existing-bot`, `UC-BOT-create-bot`, `UC-SND-send-scheduled-message`.
 **Assumptions:** `AS-single-locale`.
 **Open Issues:**
 
-- How far in the future may a Send Time be?
-- How does the system find out the User's time zone?
-- Should the confirmation tell the User they need to log in again to schedule another message?
+- How far in the future may a Send Time be (OI-9)?
+- How does the Setup Page find out the User's time zone (OI-6)?
+- Should the confirmation show a manage link for viewing or cancelling the message (OI-1)?
 
 ---
 
@@ -400,13 +399,13 @@ Step 4 either happens completely or not at all. Step 5 happens only after step 4
 **Date Created:** 2026-09-23
 **Primary Actor:** Scheduler
 **Secondary Actors:** GroupMe (Bots API)
-**Trigger:** A Scheduled Message's Send Time arrives.
+**Trigger:** The Scheduler's periodic check finds a Pending Scheduled Message whose Send Time has passed.
 **Description:** The Scheduler posts the message to its Group through its Bot, with no User credentials involved, and records what happened.
 
 **Preconditions:**
 
 - PRE-1. The Scheduled Message exists and has status Pending.
-- PRE-2. The Scheduled Message's Bot record exists.
+- PRE-2. Its Send Time has passed.
 
 **Postconditions:**
 
@@ -415,39 +414,41 @@ Step 4 either happens completely or not at all. Step 5 happens only after step 4
 
 **Main Success Scenario:**
 
-1. The Scheduler fires the Scheduled Message's job.
-2. The system loads the Scheduled Message and its Bot ID.
-3. The system posts the text to GroupMe through the Bots API, using only the Bot ID.
+1. The Scheduler finds the due Scheduled Message.
+2. The Scheduler claims it: it sets the status to Sending and records the claim time, and commits.
+3. The Scheduler posts the text to GroupMe through the Bots API, using only the Bot ID.
 4. GroupMe accepts the post.
-5. The system sets the status to Sent and records when it was sent.
+5. The Scheduler sets the status to Sent and records when it was sent.
 
 **Extensions:**
 
-- **1a. The system was not running at the Send Time:**
-    - 1a1. When the system restarts, it follows `ROB-missed-send`.
-- **2a. The Scheduled Message is no longer Pending (for example, it was already sent):**
-    - 2a1. The system does not post anything. The use case ends.
-- **2b. The Scheduled Message or its Bot record no longer exists:**
-    - 2b1. The system does not post anything, logs the event without the Bot ID, and the use case ends.
+- **1a. The Send Time passed more than the allowed window ago (for example, the Backend was down):**
+    - 1a1. The Scheduler sets the status to Failed with the reason "missed send window" and does not post it (`ROB-missed-send`).
+- **2a. Another Scheduler instance has already claimed the message:**
+    - 2a1. The row is locked or no longer Pending, so this Scheduler skips it. The use case ends for this instance.
+- **3a. The Backend stops between step 2 and step 5 (crash, restart, deploy):**
+    - 3a1. When the Scheduler starts again, it sets the message to Failed with the reason "outcome unknown" and does not post it again (`FR-SND-stuck-sending`).
 - **4a. GroupMe says the Bot does not exist (it was deleted on GroupMe):**
-    - 4a1. The system sets the status to Failed with the reason "bot no longer exists". No retry.
+    - 4a1. The Scheduler sets the status to Failed with the reason "bot no longer exists". No retry.
 - **4b. GroupMe returns another client error:**
-    - 4b1. The system sets the status to Failed with GroupMe's reason. No retry.
+    - 4b1. The Scheduler sets the status to Failed with GroupMe's reason. No retry.
 - **4c. GroupMe returns a server error, cannot be reached, or times out:**
-    - 4c1. The system follows `ROB-send-retry`. If it gives up, it sets the status to Failed with the reason.
+    - 4c1. The Scheduler follows `ROB-send-retry`. If it gives up, it sets the status to Failed with the reason.
 
 **Priority:** High
 **Frequency of Use:** Once per Scheduled Message.
-**Requirements:** `FR-SND-status-guard`, `FR-SND-record-outcome`, `SEC-send-without-token`, `SEC-bot-id-confidential`, `ROB-restart-survival`, `ROB-at-most-once`, `ROB-missed-send`, `ROB-send-retry`, `PER-send-punctuality`, `AVL-scheduler-always-on`, `CO-single-scheduler-instance`, `CO-bots-api-only`
+**Requirements:** `FR-SND-poll`, `FR-SND-claim`, `FR-SND-record-outcome`, `FR-SND-stuck-sending`, `SEC-send-without-token`, `SEC-bot-id-confidential`, `ROB-restart-survival`, `ROB-at-most-once`, `ROB-missed-send`, `ROB-send-retry`, `PER-send-punctuality`, `AVL-scheduler-always-on`, `CO-scheduler-in-process`, `CO-bots-api-only`
 
 **Associated Information:**
 
 The User is not told about the outcome in this release (`CI-no-user-notifications`). The only record is the Message Status.
 
+Logs of send attempts identify the Scheduled Message by its ID, never by its Bot ID.
+
 **Related Use Cases:** `UC-MSG-schedule-message`.
-**Assumptions:** The Bot is still in its Group at the Send Time, and GroupMe does not stop it posting because the User who created it has since left the Group.
+**Assumptions:** The Bot is still in its Group at the Send Time, and GroupMe does not stop it posting because the User who created it has since left the Group (OI-18).
 **Open Issues:**
 
-- What happens to a send that was missed because the system was down (send late, or mark Failed)?
-- What is the retry policy, and how does it avoid posting twice after a timeout where GroupMe did in fact receive the post?
-- What happens when the User who created the Bot has left the Group?
+- How long after its Send Time may a message still be sent (OI-3)?
+- What is the retry policy, and does GroupMe's `Idempotency-Key` make retries safe (OI-4, OI-21)?
+- What happens when the User who created the Bot has left the Group (OI-18)?

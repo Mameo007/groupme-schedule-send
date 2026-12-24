@@ -1,7 +1,7 @@
 # Software Requirements Specification
 
 **Project:** GroupMe Scheduled-Send Web App
-**Version:** 0.1
+**Version:** 0.2
 
 ---
 
@@ -11,14 +11,14 @@ Every requirement in this document has a slug based on its name. Only the ID spa
 
 | Space | For | Example |
 |---|---|---|
-| `FR-<AREA>-<slug>` | Functional requirements that are not part of any use case | `FR-AUTH-require-session` |
-| `UI-<slug>` | User interface requirements | `UI-server-rendered` |
+| `FR-<AREA>-<slug>` | Functional requirements that are not part of any use case | `FR-AUTH-read-token` |
+| `UI-<slug>` | User interface requirements | `UI-setup-single-page` |
 | `SI-<slug>` | Software and system interfaces | `SI-groupme-bots` |
 | `CI-<slug>` | Communications interfaces | `CI-https-outbound` |
 | `DI-<slug>` | Data requirements | `DI-send-time-utc` |
 | `OE-<slug>` | Operating environment | `OE-container-runtime` |
 | `CO-<slug>` | Design and implementation constraints | `CO-bots-api-only` |
-| `AS-<slug>` / `DE-<slug>` | Assumptions and dependencies | `AS-bot-authorship-acceptable`, `DE-groupme-bots-api` |
+| `AS-<slug>` / `DE-<slug>` | Assumptions and dependencies | `AS-bot-authorship-acceptable`, `DE-groupme-cors` |
 
 Each quality attribute has its own ID space: `USE-` usability, `PER-` performance, `SEC-` security, `SAF-` safety, `AVL-` availability, `ROB-` robustness, `SCA-` scalability, `INT-` interoperability, `MNT-` maintainability.
 
@@ -29,6 +29,11 @@ Use cases keep their own identifiers (`UC-*`), defined in [use-cases.md](use-cas
 | Date | Version | Description | Author |
 |---|---|---|---|
 | 2026-09-23 | 0.1 | Initial draft from the README | Kanta Endo |
+| 2026-12-24 | 0.2 | Browser-only Setup: the Access Token never reaches the Backend. Removed Redis, Sessions and APScheduler; the Scheduler polls PostgreSQL. Frontend is static HTML and plain JavaScript. | Kanta Endo |
+
+### Requirements removed in 0.2
+
+These identifiers are retired and must not be reused: `FR-AUTH-require-session`, `FR-MSG-atomic-schedule`, `CO-session-store`, `CO-scheduler`, `CO-single-scheduler-instance`, `CO-server-rendered-ui`, `UI-server-rendered`, `UI-setup-views`, `SEC-session-ttl`, `SEC-token-wipe`, `SEC-token-not-persisted`, `SEC-token-not-logged`, `SEC-redis-no-persistence`, `SEC-session-cookie`. Their purpose is now covered by the browser-only design and by `SEC-token-browser-only`, `SEC-callback-not-logged`, `FR-SND-claim` and `CO-setup-single-page`.
 
 ---
 
@@ -38,7 +43,7 @@ Use cases keep their own identifiers (`UC-*`), defined in [use-cases.md](use-cas
 
 GroupMe cannot schedule a message to be sent later. Its API has no delayed-send endpoint and no `scheduled_at` field. This web app fills that gap. A GroupMe User logs in, picks a Group, picks or creates a Bot in that Group, writes a message, and chooses when it should go out. When that time comes, a background Scheduler posts the message through the Bot.
 
-The whole design is built around one constraint: do the job with as little standing access to the User's GroupMe account as possible. The User's Access Token is needed only during Setup. It lives in a short-lived Session and is wiped as soon as Setup finishes. The message is sent later through the Bots API, which needs only a Bot ID.
+The whole design is built around one constraint: do the job with as little standing access to the User's GroupMe account as possible. The User's Access Token is needed only during Setup, and Setup runs entirely in the User's browser on the Setup Page. The Backend never receives the token. It stores only Bot IDs and message details, and sends later through the Bots API, which needs only a Bot ID.
 
 ### 1.2 The purpose of this document
 
@@ -46,7 +51,7 @@ This document gives the functional and nonfunctional requirements for the first 
 
 ### 1.3 Document conventions
 
-- Terms written with capitals (Access Token, Bot, Scheduled Message, Session, …) are defined in the [project glossary](project-glossary.md).
+- Terms written with capitals (Access Token, Backend, Bot, Scheduled Message, Setup Page, …) are defined in the [project glossary](project-glossary.md).
 - Requirements use the [EARS](https://alistairmavin.com/ears/) patterns and the identifier formats listed above.
 - A placeholder like _[N]_ marks a number that has not been decided yet. Do not replace it with a guess. It gets filled in once the question is answered.
 
@@ -66,24 +71,20 @@ This document gives the functional and nonfunctional requirements for the first 
 
 ### 2.1 Product perspective
 
-The system is a self-contained web application that depends on GroupMe. It has four runtime parts:
+The system is a self-contained web application that depends on GroupMe. It has three runtime parts:
 
-- a FastAPI web application that serves the pages and handles the OAuth callback
-- a Scheduler (APScheduler) that posts Scheduled Messages when they are due
-- PostgreSQL, which holds Bots, Scheduled Messages, and the scheduler's job store
-- Redis, which holds Sessions
-
-It connects to GroupMe in two ways: through OAuth (Implicit Grant) to get an Access Token during Setup, and through the GroupMe API to list Groups, list and create Bots, and post messages through Bots.
+- the **Setup Page**: static HTML and JavaScript, running in the User's browser, that holds the Access Token in memory and calls GroupMe directly
+- the **Backend**: a FastAPI process that serves the static files, exposes a small JSON API for scheduling messages, and runs the Scheduler as a background task
+- **PostgreSQL**, which holds Scheduled Messages and also serves as the Scheduler's queue
 
 ```mermaid
 flowchart LR
-  U[User's browser] -->|pages, forms| W[Web app]
-  U -->|log in| G[(GroupMe)]
-  G -->|redirect with Access Token| W
-  W -->|Access Token, TTL| R[(Redis: Sessions)]
-  W -->|Bots, Scheduled Messages| P[(PostgreSQL)]
-  W -->|list Groups, list or create Bots, using the Access Token| G
-  S[Scheduler] -->|reads due messages| P
+  U[Setup Page in the User's browser] -->|log in| O[(GroupMe OAuth)]
+  O -->|redirect with Access Token in URL| U
+  U -->|list Groups, list or create Bots, with the Access Token| G[(GroupMe API)]
+  U -->|Bot ID, text, Send Time. No token| B[Backend API]
+  B -->|Scheduled Messages| P[(PostgreSQL)]
+  S[Scheduler, inside the Backend] -->|claims due messages| P
   S -->|post via Bot ID, no token| G
 ```
 
@@ -91,26 +92,27 @@ flowchart LR
 
 | User class | Description | Privileges |
 |---|---|---|
-| User | A person with a GroupMe account who wants to schedule a message to a Group they belong to. Uses the app now and then, needs no technical skill, and is outside any organization. | Only what their own Access Token allows, and only during a Session: see their own Groups, list their own Bots, create Bots in their Groups, schedule messages through a Bot they selected. |
-| Scheduler (non-human) | The system's own background process. It is triggered by the clock. | Posts through stored Bot IDs. Never holds an Access Token. |
+| User | A person with a GroupMe account who wants to schedule a message to a Group they belong to. Uses the app now and then, needs no technical skill, and is outside any organization. | In the browser, whatever their own Access Token allows: see their Groups, list their Bots, create Bots in their Groups. Toward the Backend, only scheduling a message through a Bot ID. |
+| Scheduler (non-human) | The Backend's own background task. It is triggered by the clock. | Posts through stored Bot IDs. Never holds an Access Token. |
 
 There is no administrator role in this release. The developer maintains the deployment, which has no in-app functions.
 
+The Backend cannot tell a User apart from anyone else who calls its API, because it has no accounts and sees no token. Anyone who already has a Bot ID can schedule posts through it. That gives them nothing they could not already do by posting through the Bot directly, but it means the API must be protected against abuse (`SEC-rate-limit`).
+
 ### 2.3 Operating environment
 
-- `OE-container-runtime`: The system shall run as a set of Docker containers defined in one Docker Compose configuration.
-- `OE-hosting-platform`: The system shall run on a hosting platform that keeps the Scheduler process running continuously (see `AVL-scheduler-always-on`). Which platform is not decided yet. Railway, Fly.io, Oracle Cloud Free Tier, and a low-cost VPS (Hetzner/DigitalOcean) are the candidates.
-- `OE-supported-browsers`: The system shall work correctly on _[browsers and versions to be decided]_.
+- `OE-container-runtime`: The Backend and PostgreSQL shall run as Docker containers defined in one Docker Compose configuration.
+- `OE-hosting-platform`: The Backend shall run on a hosting platform that keeps its process running continuously (see `AVL-scheduler-always-on`). Which platform is not decided yet. Railway, Fly.io, Oracle Cloud Free Tier, and a low-cost VPS (Hetzner/DigitalOcean) are the candidates.
+- `OE-supported-browsers`: The Setup Page shall work correctly on _[browsers and versions to be decided]_. It needs `fetch`, `Intl.DateTimeFormat` and `history.replaceState`, which every current browser has.
 
 ### 2.4 Design and implementation constraints
 
-- `CO-backend-stack`: The backend shall be written in Python 3.12 using FastAPI, served by Uvicorn.
+- `CO-backend-stack`: The Backend shall be written in Python 3.12 using FastAPI, served by Uvicorn.
 - `CO-database`: The system shall use PostgreSQL for persistent data, accessed through async SQLAlchemy (`asyncpg`), with schema changes managed by Alembic.
-- `CO-session-store`: The system shall store Sessions in Redis.
-- `CO-scheduler`: The system shall schedule sends with APScheduler, using a `SQLAlchemyJobStore` backed by the PostgreSQL database.
-- `CO-single-scheduler-instance`: Exactly one Scheduler instance shall be running against the job store at any time. APScheduler does not coordinate between processes, so a second instance (another Uvicorn worker, for example) could send the same Scheduled Message twice.
-- `CO-http-client`: The system shall call the GroupMe API with `httpx`'s async client.
-- `CO-server-rendered-ui`: The user interface shall be server-rendered with Jinja2 templates. Whether to add HTMX has not been decided.
+- `CO-scheduler-in-process`: The Scheduler shall run as an asyncio background task in the Backend process and shall use the Scheduled Message table as its queue. There is no separate scheduler library or job store.
+- `CO-http-client`: The Backend shall call the GroupMe API with `httpx`'s async client.
+- `CO-frontend-static`: The frontend shall be static HTML, CSS and plain JavaScript, with no build step and no third-party scripts, served by the Backend.
+- `CO-setup-single-page`: Setup shall run on one page, from the OAuth callback to the confirmation, without a full page load, so that the Access Token never has to be stored to survive navigation.
 - `CO-bots-api-only`: The system shall post messages only through the Bots API, and shall never post through the Messages API.
 
 ### 2.5 Assumptions and dependencies
@@ -118,9 +120,12 @@ There is no administrator role in this release. The developer maintains the depl
 - `AS-user-has-groupme-account`: Every User already has a GroupMe account and belongs to at least one Group.
 - `AS-bot-authorship-acceptable`: Users accept that a Scheduled Message shows up in the Group under the Bot's name, not their own.
 - `AS-single-locale`: Users read English (see section 10).
-- `DE-groupme-oauth`: Logging in depends on GroupMe's OAuth Implicit Grant flow and on this app being registered at dev.groupme.com with a callback URL.
+- `AS-javascript-enabled`: The User's browser runs JavaScript. Setup cannot work without it.
+- `DE-groupme-oauth`: Logging in depends on GroupMe's OAuth Implicit Grant flow and on this app being registered at dev.groupme.com with the Setup Page as its callback URL.
+- `DE-groupme-cors`: Browser-only Setup depends on the GroupMe API allowing cross-origin requests that carry the `X-Access-Token` header. Verified on 2026-12-24 (`Access-Control-Allow-Origin: *`). If GroupMe withdraws this, Setup has to move back to the Backend.
 - `DE-groupme-bots-api`: Creating and listing Bots, and sending, depend on the GroupMe Bots API being available.
 - `DE-groupme-groups-api`: Choosing a Group depends on the GroupMe Groups API.
+- `DE-groupme-users-api`: Checking the Access Token and showing who is logged in depend on the GroupMe Users API (`/users/me`).
 
 ---
 
@@ -134,13 +139,12 @@ The problem and the vision are in the [README](../README.md).
 
 **In scope for the MVP:**
 
-- Logging in with GroupMe OAuth, holding the Access Token in a Session that has a TTL
+- Logging in with GroupMe OAuth, with the Access Token held only in the Setup Page's memory
 - Choosing a Group the User belongs to
 - Selecting one of the User's existing Bots in that Group, or creating a new Bot
-- Scheduling one text message for a future Send Time
-- Token Wipe once Setup finishes successfully
+- Scheduling text messages for a future Send Time, as many as the User wants while the Setup Page is open
 - Sending each Scheduled Message at its Send Time through its Bot, and recording the result
-- Scheduled Messages surviving an application restart
+- Scheduled Messages surviving a Backend restart
 
 **Out of scope for the MVP:**
 
@@ -149,12 +153,12 @@ The problem and the vision are in the [README](../README.md).
 - Recurring messages
 - Images or other attachments
 - Notifying the User when a send succeeds or fails
+- User accounts in this system
 - Administrator features
 
 **Not decided yet** (so it can't be listed as in or out):
 
-- Letting a User view, edit, or cancel their Pending Scheduled Messages after Setup. This system keeps no user accounts, so any of these would need the User to log in again, and would need Scheduled Messages to be linked to a GroupMe user ID.
-- Scheduling more than one message in a single Setup.
+- Letting a User view or cancel a Pending Scheduled Message after scheduling it (OI-1). With no accounts and no token on the Backend, the proposed approach is a secret manage link shown on the confirmation.
 
 ---
 
@@ -166,29 +170,36 @@ Most of the system's behavior is specified as use cases in [use-cases.md](use-ca
 
 ### 5.2 Non-use-case functional requirements
 
-#### Authentication and Sessions
+#### Authentication (Setup Page)
 
-- `FR-AUTH-oauth-redirect`: When the User chooses to log in, the system shall send the browser to GroupMe's OAuth authorization page with the app's registered client ID.
-- `FR-AUTH-verify-token`: When GroupMe redirects to the callback URL with an Access Token, the system shall check that token with GroupMe before creating a Session.
-- `FR-AUTH-require-session`: If a request for a Setup page arrives without a valid Session, then the system shall send the browser to the login page.
-- `FR-AUTH-revoked-token`: If GroupMe rejects a Session's Access Token as unauthorized, then the system shall end that Session and send the browser to the login page.
+- `FR-AUTH-oauth-redirect`: When the User chooses to log in, the Setup Page shall send the browser to GroupMe's OAuth authorization page with the app's registered client ID.
+- `FR-AUTH-read-token`: When the Setup Page loads with an Access Token in its URL, it shall read the token into memory and replace the URL with one that has no token (`history.replaceState`) before making any request.
+- `FR-AUTH-verify-token`: When the Setup Page has read an Access Token, it shall check the token by fetching the User's GroupMe profile, and shall show the User's GroupMe name before showing any Groups.
+- `FR-AUTH-revoked-token`: If GroupMe answers any Setup call with an unauthorized error, then the Setup Page shall discard the Access Token and show the login step.
+- `FR-AUTH-done`: When the User chooses Done, the Setup Page shall discard the Access Token from memory and show the landing page.
 
-#### Group and Bot data
+#### Group and Bot data (Setup Page)
 
-- `FR-GRP-all-groups`: When the system lists the User's Groups, it shall include every Group the User belongs to, fetching every page of results from GroupMe.
-- `FR-BOT-filter-by-group`: When the system lists existing Bots, it shall show only Bots that belong to the Group the User chose.
-- `FR-BOT-no-callback`: When the system creates a Bot, it shall not register a callback URL, because the system never reads Group messages.
+- `FR-GRP-all-groups`: When the Setup Page lists the User's Groups, it shall include every Group the User belongs to, fetching every page of results from GroupMe.
+- `FR-BOT-filter-by-group`: When the Setup Page lists existing Bots, it shall show only Bots that belong to the Group the User chose.
+- `FR-BOT-no-callback`: When the Setup Page creates a Bot, it shall not register a callback URL, because the system never reads Group messages.
+- `FR-BOT-default-name`: When the Setup Page asks for a new Bot's name, it shall suggest the User's GroupMe name.
 
-#### Scheduled Messages
+#### Scheduled Messages (Backend)
 
-- `FR-MSG-future-send-time`: If the Send Time submitted for a Scheduled Message is not in the future when the system receives it, then the system shall reject it.
-- `FR-MSG-text-length`: The system shall accept Scheduled Message text only if it has at least 1 character after trimming whitespace and is no longer than GroupMe's maximum message length for Bot posts.
-- `FR-MSG-atomic-schedule`: When the system stores a Scheduled Message, it shall also register that message's scheduler job so that either both are saved or neither is.
+- `FR-MSG-api-fields`: The Backend's scheduling endpoint shall accept exactly these fields: Bot ID, text, Send Time (a UTC instant), and the IANA time zone name the User entered it in. It shall reject requests with other fields.
+- `FR-MSG-bot-id-format`: The Backend shall accept a Bot ID only if it is non-empty, at most _[N]_ characters, and made of letters and digits only.
+- `FR-MSG-future-send-time`: If the Send Time submitted for a Scheduled Message is not in the future when the Backend receives it, then the Backend shall reject it.
+- `FR-MSG-max-horizon`: If the Send Time is more than _[N]_ days in the future, then the Backend shall reject it (OI-9).
+- `FR-MSG-text-length`: The Backend shall accept Scheduled Message text only if it has at least 1 character after trimming whitespace and is no longer than GroupMe's maximum message length for Bot posts (OI-15).
+- `FR-MSG-client-validation`: The Setup Page shall check the same rules before submitting, so that the User sees errors without a round trip. The Backend's checks remain authoritative.
 
-#### Sending
+#### Sending (Scheduler)
 
-- `FR-SND-status-guard`: When a scheduler job fires, the system shall post the Scheduled Message only if its Message Status is Pending.
-- `FR-SND-record-outcome`: When a send attempt finishes, the system shall set the Message Status to Sent (with the time GroupMe accepted it) or to Failed (with the failure reason).
+- `FR-SND-poll`: While the Backend is running, the Scheduler shall look for Pending Scheduled Messages whose Send Time has passed at least every _[N]_ seconds (see `PER-send-punctuality`).
+- `FR-SND-claim`: Before posting a Scheduled Message, the Scheduler shall change its Message Status from Pending to Sending in a committed transaction that locks the row and skips rows already locked by another Scheduler (`SELECT … FOR UPDATE SKIP LOCKED`).
+- `FR-SND-record-outcome`: When a send attempt finishes, the Scheduler shall set the Message Status to Sent (with the time GroupMe accepted it) or to Failed (with the failure reason).
+- `FR-SND-stuck-sending`: When the Scheduler starts, it shall set every Scheduled Message left in Sending to Failed with the reason "outcome unknown", and shall not post it again.
 
 ---
 
@@ -196,9 +207,9 @@ Most of the system's behavior is specified as use cases in [use-cases.md](use-ca
 
 This project has no separate business-rules document. Its rules are written as requirements:
 
-- Sessions and tokens: `SEC-session-ttl`, `SEC-token-wipe`, `SEC-token-not-persisted`, `SEC-token-not-logged`, `SEC-redis-no-persistence`, `SEC-send-without-token`
-- Scheduled Messages: `FR-MSG-future-send-time`, `FR-MSG-text-length`, `FR-MSG-atomic-schedule`
-- Sending: `FR-SND-status-guard`, `ROB-at-most-once`, `CO-single-scheduler-instance`
+- Access Tokens: `SEC-token-browser-only`, `SEC-callback-not-logged`, `SEC-referrer-policy`, `SEC-content-security-policy`, `FR-AUTH-read-token`, `FR-AUTH-done`
+- Scheduled Messages: `FR-MSG-api-fields`, `FR-MSG-future-send-time`, `FR-MSG-max-horizon`, `FR-MSG-text-length`, `SEC-rate-limit`
+- Sending: `FR-SND-claim`, `FR-SND-stuck-sending`, `ROB-at-most-once`
 - Bots: `CO-bots-api-only`, `SEC-bot-id-confidential`
 
 ---
@@ -221,59 +232,43 @@ classDiagram
     +Bot ID
     +name
   }
-  class Session {
-    +Access Token
-    +expires at
-  }
   class ScheduledMessage {
+    +Bot ID
     +text
     +Send Time
+    +time zone
     +Message Status
   }
   User "*" --> "*" Group : is member of
   Group "1" --> "*" Bot : contains
   User "1" --> "*" Bot : creates
-  User "1" --> "0..1" Session : has, during Setup
   Bot "1" --> "*" ScheduledMessage : sends
 ```
 
-Users and Groups are owned by GroupMe. This system reads them during Setup and stores only what it needs to send (see 7.2).
+Users, Groups and Bots are owned by GroupMe. The Setup Page reads them from GroupMe during Setup and keeps them only in memory. The Backend stores only Scheduled Messages, each of which carries its Bot ID (see 7.2).
 
 ### 7.2 Data dictionary
 
-**Bot** (persisted)
-
-| Field | Type | Rules |
-|---|---|---|
-| Bot ID | string | Required. Assigned by GroupMe. Confidential (`SEC-bot-id-confidential`). |
-| Group ID | string | Required. The GroupMe ID of the Group the Bot belongs to. |
-| Group name | string | Required. Copied from GroupMe when selected or created. Used for display only. |
-| Bot name | string | Required. Validation when creating a Bot: see `UC-BOT-create-bot`. |
-| Created at | timestamp (UTC) | Set by the system. |
-
-**Scheduled Message** (persisted)
+**Scheduled Message** (persisted, the only persisted record)
 
 | Field | Type | Rules |
 |---|---|---|
 | ID | system-generated | Unique. |
-| Bot | reference to Bot | Required. |
+| Bot ID | string | Required. `FR-MSG-bot-id-format`. Confidential (`SEC-bot-id-confidential`). |
 | Text | string | `FR-MSG-text-length`. |
-| Send Time | timestamp (UTC) | Required. Must be in the future when submitted (`FR-MSG-future-send-time`). See `DI-send-time-utc`. |
-| Message Status | enum: Pending, Sent, Failed | Starts as Pending. See the glossary. |
+| Send Time | timestamp (UTC) | Required. `FR-MSG-future-send-time`, `FR-MSG-max-horizon`, `DI-send-time-utc`. |
+| Time zone | string (IANA name, e.g. `America/Chicago`) | Required. The zone the User entered the Send Time in. Used for display only. |
+| Message Status | enum: Pending, Sending, Sent, Failed | Starts as Pending. See the glossary. |
+| Claimed at | timestamp (UTC) | Set when the status becomes Sending. |
 | Sent at | timestamp (UTC) | Set only when the status is Sent. |
 | Failure reason | string | Set only when the status is Failed. |
-| Created at | timestamp (UTC) | Set by the system. |
-| Creator's GroupMe user ID | string | Only if view or cancel becomes part of the scope (see section 4). |
+| Created at | timestamp (UTC) | Set by the Backend. |
+| Manage token hash | string | Only if OI-1 adopts the manage link. |
 
-**Session** (Redis only, never persisted)
+There are no Bot, User, Group or Session records in the Backend.
 
-| Field | Type | Rules |
-|---|---|---|
-| Session ID | opaque random string | The only thing stored in the browser cookie (`SEC-session-cookie`). |
-| Access Token | string | `SEC-token-not-persisted`, `SEC-session-ttl`. |
-| Chosen Group, selected Bot | references | Progress through Setup. |
-
-- `DI-send-time-utc`: The system shall store every Send Time as a UTC instant, converted from the time zone the User entered it in.
+- `DI-send-time-utc`: The system shall store every Send Time as a UTC instant. The Setup Page converts the User's local date and time to UTC before submitting, and also sends the time zone name.
+- `DI-due-index`: The Scheduled Message table shall have an index on (Message Status, Send Time) so that the Scheduler's query for due messages stays fast.
 
 ### 7.3 Reports
 
@@ -281,9 +276,9 @@ None in this release.
 
 ### 7.4 Data acquisition, integrity, retention, and disposal
 
-- **Acquisition:** Group and Bot data come from GroupMe during Setup, using the User's Access Token. Message text and Send Time are entered by the User.
-- **Access Tokens:** kept only in Redis, for at most the Session TTL, and deleted earlier by the Token Wipe. See `SEC-session-ttl`, `SEC-token-wipe`, `SEC-token-not-persisted`, `SEC-redis-no-persistence`.
-- **Scheduled Messages and Bots:** how long Sent and Failed Scheduled Messages are kept, and whether a Bot record is deleted once it has no Pending messages, has not been decided.
+- **Acquisition:** Group and Bot data come from GroupMe, read by the Setup Page and never stored. The Bot ID, text, Send Time and time zone are submitted by the Setup Page.
+- **Access Tokens:** never acquired by the Backend. See `SEC-token-browser-only`.
+- **Scheduled Messages:** how long Sent and Failed Scheduled Messages, and the Bot IDs in them, are kept has not been decided (OI-8).
 
 ---
 
@@ -291,8 +286,10 @@ None in this release.
 
 ### 8.1 User interfaces
 
-- `UI-server-rendered`: Every view shall be a server-rendered page (`CO-server-rendered-ui`).
-- `UI-setup-views`: The system shall provide these views: login, Group list, Bot choice (select existing or create new), message composer, and a confirmation page.
+- `UI-landing`: The system shall have a static landing page that explains what the app does, that messages appear under a Bot's name, and offers "Log in with GroupMe".
+- `UI-setup-single-page`: The Setup Page shall show these steps in place, on one page: login status, Group list, Bot choice (select existing or create new), message composer, and confirmation (`CO-setup-single-page`).
+- `UI-logged-in-as`: While it holds an Access Token, the Setup Page shall show the User's GroupMe name and a Done control.
+- `UI-schedule-another`: The confirmation shall offer to schedule another message, with the same Bot or a different Group, without logging in again.
 - `UI-local-time-display`: The system shall show Send Times in the User's time zone, and shall label which time zone that is.
 
 ### 8.2 Hardware interfaces
@@ -301,14 +298,16 @@ None.
 
 ### 8.3 Software interfaces
 
-- `SI-groupme-oauth`: The system shall get Access Tokens through GroupMe's OAuth Implicit Grant flow. GroupMe sends the token to the registered callback URL as a query parameter.
-- `SI-groupme-groups`: The system shall list the User's Groups through the GroupMe Groups API, using the Access Token.
-- `SI-groupme-bots`: The system shall list and create Bots through the GroupMe Bots API using the Access Token, and shall post messages through the Bots API using only the Bot ID.
-- `SI-groupme-unavailable`: If a GroupMe call fails or times out during Setup, then the system shall show the User an error that lets them retry, and shall not store partial results.
+- `SI-groupme-oauth`: The Setup Page shall get Access Tokens through GroupMe's OAuth Implicit Grant flow. GroupMe sends the token to the registered callback URL as a query parameter.
+- `SI-groupme-users`: The Setup Page shall check the Access Token and get the User's name through the GroupMe Users API.
+- `SI-groupme-groups`: The Setup Page shall list the User's Groups through the GroupMe Groups API.
+- `SI-groupme-bots`: The Setup Page shall list and create Bots through the GroupMe Bots API, sending the Access Token in the `X-Access-Token` header. The Scheduler shall post messages through the Bots API using only the Bot ID.
+- `SI-groupme-unavailable`: If a GroupMe call fails or times out during Setup, then the Setup Page shall show the User an error that lets them retry.
+- `SI-backend-api`: The Backend shall expose a JSON API to the Setup Page. In the MVP it has one endpoint, to create a Scheduled Message. FastAPI's generated OpenAPI documentation is its reference.
 
 ### 8.4 API document
 
-There is no public API. Once the code exists, FastAPI's generated OpenAPI documentation will be the reference for internal endpoints.
+There is no public API. FastAPI's generated OpenAPI documentation is the reference for the Backend API used by the Setup Page.
 
 ### 8.5 Communications interfaces
 
@@ -321,23 +320,24 @@ There is no public API. Once the code exists, FastAPI's generated OpenAPI docume
 
 ### 9.1 Usability
 
-- `USE-setup-steps`: A User who is already logged in to GroupMe shall be able to go from the start page to a stored Scheduled Message in no more than _[N]_ page transitions. The value has not been decided.
+- `USE-setup-steps`: A User who is already logged in to GroupMe shall be able to go from the landing page to a stored Scheduled Message in no more than _[N]_ steps. The value has not been decided.
 
 ### 9.2 Performance
 
-- `PER-send-punctuality`: The system shall post each Scheduled Message within _[N]_ seconds after its Send Time, provided the system is running and GroupMe accepts the post. The value has not been decided.
+- `PER-send-punctuality`: The system shall post each Scheduled Message within _[N]_ seconds after its Send Time, provided the Backend is running and GroupMe accepts the post. The value has not been decided.
 
 ### 9.3 Security
 
-- `SEC-session-ttl`: A Session and its Access Token shall expire automatically no later than 30 minutes after the Session is created, whether or not the User logs out. The exact TTL, between 15 and 30 minutes, has not been decided.
-- `SEC-token-wipe`: When a Scheduled Message has been stored successfully, the system shall delete the Access Token from the Session before sending the confirmation response.
-- `SEC-token-not-persisted`: The system shall never write an Access Token to PostgreSQL, files, cookies, or any page sent to the browser.
-- `SEC-token-not-logged`: The system shall never write an Access Token to any log. This includes the OAuth callback URL, whose query string carries the token, so HTTP access logs must redact or leave out that query string.
-- `SEC-redis-no-persistence`: The Redis instance that holds Sessions shall run with disk persistence (RDB and AOF) turned off, so that Access Tokens are never written to disk.
-- `SEC-session-cookie`: The session cookie shall contain only the opaque Session ID, and shall be set with `HttpOnly`, `Secure`, and `SameSite=Lax`.
-- `SEC-send-without-token`: The Scheduler shall post Scheduled Messages without reading or needing any Access Token.
-- `SEC-bot-id-confidential`: The system shall not write Bot IDs to logs, and shall not show a Bot ID to anyone except the User who selected or created that Bot during their Session.
-- `SEC-https-only`: In deployment, the system shall serve every page and the OAuth callback over HTTPS only.
+- `SEC-token-browser-only`: The Access Token shall exist only in the Setup Page's JavaScript memory. The Setup Page shall never write it to `localStorage`, `sessionStorage`, IndexedDB or cookies, and shall never send it to the Backend.
+- `SEC-callback-not-logged`: The Backend, and any proxy or platform in front of it, shall not log the query string of requests to the Setup Page, because the OAuth callback carries the Access Token there.
+- `SEC-referrer-policy`: The Setup Page shall be served with `Referrer-Policy: no-referrer`, so that the callback URL is never sent to another site.
+- `SEC-content-security-policy`: The Setup Page shall be served with a Content Security Policy that allows scripts only from the app's own origin and network requests only to the app's own origin and `api.groupme.com`.
+- `SEC-escape-groupme-data`: The Setup Page shall insert names that come from GroupMe (Groups, Bots, the User) as text, never as HTML.
+- `SEC-send-without-token`: The Scheduler shall post Scheduled Messages without any Access Token.
+- `SEC-bot-id-confidential`: The Backend shall not write Bot IDs to logs and shall not return them in any API response.
+- `SEC-api-same-origin`: The Backend API shall not send CORS headers, so that pages on other sites cannot call it from a browser.
+- `SEC-rate-limit`: The Backend shall reject scheduling requests beyond _[N]_ per client IP address per hour, and beyond _[N]_ Pending Scheduled Messages per Bot ID (OI-22).
+- `SEC-https-only`: In deployment, the system shall serve every page and API endpoint over HTTPS only.
 
 ### 9.4 Safety
 
@@ -350,27 +350,28 @@ There is no public API. Once the code exists, FastAPI's generated OpenAPI docume
 
 ### 9.6 Robustness
 
-- `ROB-restart-survival`: When the application restarts, every Pending Scheduled Message shall still be scheduled, because jobs are stored in PostgreSQL.
-- `ROB-at-most-once`: The system shall post each Scheduled Message to GroupMe at most once.
-- `ROB-missed-send`: If a Send Time passes while the system is down, then the system shall _[send late, or mark it Failed — not decided, including how late a send is still allowed]_.
-- `ROB-send-retry`: If GroupMe returns an error or times out when a message is posted, then the system shall _[retry policy not decided]_. Retrying after a timeout could conflict with `ROB-at-most-once`, because the first post may have gone through.
+- `ROB-restart-survival`: When the Backend restarts, every Pending Scheduled Message shall still be sent, because the Scheduler finds due messages by querying PostgreSQL.
+- `ROB-at-most-once`: The system shall post each Scheduled Message to GroupMe at most once. `FR-SND-claim` and `FR-SND-stuck-sending` ensure this, including when several Backend instances run at once.
+- `ROB-missed-send`: If the Scheduler finds a Pending Scheduled Message whose Send Time passed more than _[N]_ minutes ago, then it shall set it to Failed with the reason "missed send window" instead of posting it (OI-3).
+- `ROB-send-retry`: If GroupMe returns an error or times out when a message is posted, then the system shall _[retry policy not decided]_. Retrying after a timeout could conflict with `ROB-at-most-once`, because the first post may have gone through, unless GroupMe honors an `Idempotency-Key` on Bot posts (OI-4, OI-21).
 
 ### 9.7 Scalability, interoperability, maintainability
 
 - `SCA-expected-load`: _[Expected number of Users and Scheduled Messages not known yet.]_
 - `INT-groupme-v3`: The system shall work with version 3 of the GroupMe API.
-- `MNT-compose-up`: A developer shall be able to start the whole system locally, including PostgreSQL and Redis, with one `docker compose up` command.
+- `MNT-compose-up`: A developer shall be able to start the whole system locally, including PostgreSQL, with one `docker compose up` command.
 - `MNT-migrations`: Every database schema change shall be delivered as an Alembic migration.
+- `MNT-no-frontend-build`: Changing the frontend shall need no build step: editing the static files and reloading is enough.
 
 ---
 
 ## 10. Internationalization and Localization
 
 - The user interface is in English only (`AS-single-locale`).
-- `DI-send-time-utc` and `UI-local-time-display` cover time zones. How the system finds out the User's time zone (browser detection or asking the User) has not been decided.
+- `DI-send-time-utc` and `UI-local-time-display` cover time zones. How the Setup Page finds out the User's time zone has not been decided (OI-6). The proposal is to detect it in the browser and let the User change it.
 
 ---
 
 ## 11. Other Requirements
 
-- The app must be registered as an application at dev.groupme.com, with its production callback URL, and must follow GroupMe's API terms of use.
+- The app must be registered as an application at dev.groupme.com, with the production Setup Page URL as its callback URL, and must follow GroupMe's API terms of use.
