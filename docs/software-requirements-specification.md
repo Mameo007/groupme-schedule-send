@@ -1,7 +1,7 @@
 # Software Requirements Specification
 
 **Project:** GroupMe Scheduled-Send Web App
-**Version:** 0.2
+**Version:** 0.3
 
 ---
 
@@ -30,6 +30,7 @@ Use cases keep their own identifiers (`UC-*`), defined in [use-cases.md](use-cas
 |---|---|---|---|
 | 2026-09-23 | 0.1 | Initial draft from the README | Kanta Endo |
 | 2026-12-24 | 0.2 | Browser-only Setup: the Access Token never reaches the Backend. Removed Redis, Sessions and APScheduler; the Scheduler polls PostgreSQL. Frontend is static HTML and plain JavaScript. | Kanta Endo |
+| 2026-12-27 | 0.3 | Section 11 rewritten as requirements from the GroupMe API License Agreement: registration, naming, attribution, non-endorsement, TOS consent, privacy policy. | Kanta Endo |
 
 ### Requirements removed in 0.2
 
@@ -121,7 +122,8 @@ The Backend cannot tell a User apart from anyone else who calls its API, because
 - `AS-bot-authorship-acceptable`: Users accept that a Scheduled Message shows up in the Group under the Bot's name, not their own.
 - `AS-single-locale`: Users read English (see section 10).
 - `AS-javascript-enabled`: The User's browser runs JavaScript. Setup cannot work without it.
-- `DE-groupme-oauth`: Logging in depends on GroupMe's OAuth Implicit Grant flow and on this app being registered at dev.groupme.com with the Setup Page as its callback URL.
+- `DE-groupme-oauth`: Logging in depends on GroupMe's OAuth Implicit Grant flow and on this app being registered at dev.groupme.com with the Setup Page as its callback URL (`CO-groupme-registration`).
+- `DE-groupme-license`: The system depends on GroupMe continuing to license its API to this app. GroupMe may change the terms or revoke access at any time (section 11.1).
 - `DE-groupme-cors`: Browser-only Setup depends on the GroupMe API allowing cross-origin requests that carry the `X-Access-Token` header. Verified on 2026-12-24 (`Access-Control-Allow-Origin: *`). If GroupMe withdraws this, Setup has to move back to the Backend.
 - `DE-groupme-bots-api`: Creating and listing Bots, and sending, depend on the GroupMe Bots API being available.
 - `DE-groupme-groups-api`: Choosing a Group depends on the GroupMe Groups API.
@@ -211,6 +213,7 @@ This project has no separate business-rules document. Its rules are written as r
 - Scheduled Messages: `FR-MSG-api-fields`, `FR-MSG-future-send-time`, `FR-MSG-max-horizon`, `FR-MSG-text-length`, `SEC-rate-limit`
 - Sending: `FR-SND-claim`, `FR-SND-stuck-sending`, `ROB-at-most-once`
 - Bots: `CO-bots-api-only`, `SEC-bot-id-confidential`
+- GroupMe's terms: `CO-groupme-terms`, `CO-name-no-groupme-mark`, `CO-genuine-posts`, `CO-no-groupme-user-data`, `UI-powered-by-groupme`, `UI-not-endorsed`, `UI-groupme-tos-consent`, `UI-privacy-policy`
 
 ---
 
@@ -374,4 +377,19 @@ There is no public API. FastAPI's generated OpenAPI documentation is the referen
 
 ## 11. Other Requirements
 
-- The app must be registered as an application at dev.groupme.com, with the production Setup Page URL as its callback URL, and must follow GroupMe's API terms of use.
+### 11.1 GroupMe API License Agreement
+
+Using the GroupMe API means accepting the GroupMe API License Agreement, published on [dev.groupme.com](https://dev.groupme.com), and the [GroupMe Brand Standards](https://dev.groupme.com/brand_standards) it refers to. GroupMe can change either one, or revoke access, at any time without notice (License Agreement §6, §16.2). The requirements below are the parts that shape this system. Section numbers point to the License Agreement as read on 2026-12-27.
+
+- `CO-groupme-registration`: The system shall access the GroupMe API only through an application registered at dev.groupme.com, with the production Setup Page URL as its callback URL (§4.2). A separate registration with a local callback URL may be used for development. The app's API credentials shall be treated as confidential.
+- `CO-groupme-terms`: The system shall comply with the GroupMe API License Agreement and the GroupMe Brand Standards. When either changes, the developer shall check this section against the new text.
+- `CO-name-no-groupme-mark`: The app's name, domain name and logo shall not contain "GroupMe" or anything confusingly similar to GroupMe's marks (§5.2). "GroupMe Scheduled-Send Web App" is a working title only and does not meet this. The final name is not decided (OI-23).
+- `UI-powered-by-groupme`: Every page of the system shall show the notice "powered by GroupMe®" in a prominent location, placed and styled as the GroupMe Brand Standards require (§5.1, OI-24).
+- `UI-not-endorsed`: Every page of the system shall state that the app is not built or endorsed by GroupMe (§5.2, §5.3).
+- `UI-groupme-tos-consent`: Before the browser is sent to GroupMe's authorization page (`FR-AUTH-oauth-redirect`), the landing page shall tell the User that logging in means agreeing to [GroupMe's Terms of Service](https://groupme.com/terms), with a link to them (§12(iv)).
+- `UI-privacy-policy`: The system shall publish a privacy policy, linked from every page, that says what the Backend stores (Bot IDs, message text, Send Times, time zones, and client IP addresses used for `SEC-rate-limit`), how long it keeps them (OI-8), and that data is shared with GroupMe to post messages. It shall be no less protective of Users than GroupMe's own privacy policy (§10.2).
+- `CO-genuine-posts`: The system shall post only Scheduled Messages that a User wrote and explicitly scheduled. It shall never post anything on its own, such as a notice that a User started using the app (§4.13).
+- `CO-no-groupme-user-data`: The Backend shall not store GroupMe User Information (names, user IDs, Group memberships) or Access Tokens (§4.16, §10.1). `SEC-token-browser-only` and section 7.2 already ensure this. Any change that stores such data must first be checked against §4.16, which allows at most one month.
+- `CO-report-security-flaws`: If the developer finds a security flaw in GroupMe, or suspects unauthorized use of the app's API credentials, they shall report it to `ops@groupme.com` before any public disclosure (§4.7).
+
+The spam rules in §4.8 (no bulk or unsolicited posts, no "numerous substantially identical" posts in a short time) are one of the inputs for the limits in `SEC-rate-limit` (OI-22).
