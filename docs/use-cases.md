@@ -1,6 +1,6 @@
 # Use Cases
 
-**Project:** GroupMe Scheduled-Send Web App
+**Project:** Tickpost
 **Version:** 0.3
 
 ---
@@ -23,7 +23,7 @@ Use cases are identified as `UC-<AREA>-<slug>`. The area codes are listed in sec
 
 ### 1.1 Purpose
 
-This document describes what a User can accomplish with the GroupMe Scheduled-Send Web App, and what the Scheduler does on its own. It is detailed enough for a developer to know what to build and for a tester to know what to check. Terms with capitals are defined in the [project glossary](project-glossary.md). Requirement identifiers point to the [SRS](software-requirements-specification.md).
+This document describes what a User can accomplish with Tickpost, and what the Scheduler does on its own. It is detailed enough for a developer to know what to build and for a tester to know what to check. Terms with capitals are defined in the [project glossary](project-glossary.md). Requirement identifiers point to the [SRS](software-requirements-specification.md).
 
 In the scenarios, **the Setup Page** means the JavaScript running in the User's browser, and **the Backend** means the server. Steps always say which one acts, because only the Setup Page ever uses the Access Token.
 

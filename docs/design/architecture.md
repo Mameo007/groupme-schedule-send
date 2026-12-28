@@ -1,6 +1,6 @@
 # Architecture
 
-**Project:** GroupMe Scheduled-Send Web App
+**Project:** Tickpost
 
 ---
 

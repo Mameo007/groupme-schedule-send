@@ -1,6 +1,6 @@
 # Open Issues
 
-**Project:** GroupMe Scheduled-Send Web App
+**Project:** Tickpost
 
 ---
 
@@ -41,7 +41,6 @@ OI-15, OI-16, OI-18 and OI-21 need research against the real API. One short test
 | OI-19 | Should the Group list be searchable or sorted by name for Users who belong to many Groups? | Changes the display strategy in `UC-BOT-choose-group`. | Decision | 2026-09-23 |
 | OI-21 | Does GroupMe's `/bots/post` endpoint honor the `Idempotency-Key` header? GroupMe's CORS response lists it as an allowed header, but that doesn't show the endpoint uses it. | If it does, a timed-out send can be retried without risking a duplicate post, which changes the answer to OI-4. | Research: post twice with the same key to a test Group and see whether one or two messages appear. | 2026-12-24 |
 | OI-22 | What limits protect the public scheduling API from abuse: requests per IP per hour, and Pending messages per Bot ID? | Fills in `SEC-rate-limit`. Anyone with a Bot ID can schedule through it, and there are no accounts to block. GroupMe's License Agreement §4.8 also forbids bulk posting and "numerous substantially identical" posts in a short time. | Decision, after OI-13. | 2026-12-24 |
-| OI-23 | What is the app's name? | `CO-name-no-groupme-mark` forbids "GroupMe" in the name, domain and logo, so the working title "GroupMe Scheduled-Send Web App" can't ship. The registration form at dev.groupme.com asks for the name, and the domain depends on it. The repo name `group-me-schedule-send` and the doc titles should follow. | Decision, before registering the app (`CO-groupme-registration`). | 2026-12-27 |
 | OI-24 | Where and how must "powered by GroupMe®" appear, according to the GroupMe Brand Standards? | Fills in `UI-powered-by-groupme`. The Brand Standards may also limit how GroupMe's name appears elsewhere on the pages. | Research: read dev.groupme.com/brand_standards. | 2026-12-27 |
 | OI-25 | Does GroupMe accept a local callback URL, such as `http://localhost:8000/setup`, for a development registration? | GroupMe's OAuth tutorial says "Your callback URL must use HTTPS", but `CO-groupme-registration` plans a local registration. Without one, the real redirect can only be tested on a deployed HTTPS site. It does not block development: the Setup Page can be opened locally with the developer's own token. | Research: try to register one at dev.groupme.com, then log in with it. | 2026-12-28 |
 | OI-26 | After the Setup Page cleans its URL, does the browser's own history list still contain the callback URL with the Access Token? | `history.replaceState` cleans the address bar and the tab's Back and Forward entries, but the history list may record the original URL. The token does not expire, so someone with access to the browser, or to its synced history, could find it. | Research: log in, then search the history list for `access_token` in each supported browser (OI-12). If it is there, decide whether to warn the User. | 2026-12-28 |
@@ -50,6 +49,7 @@ OI-15, OI-16, OI-18 and OI-21 need research against the real API. One short test
 
 | ID | Question | Answer | Decided by | Date | Filed in |
 |---|---|---|---|---|---|
+| OI-23 | What is the app's name? | Tickpost. A quick web search on 2026-12-28 found no app, company or trademark with that exact name. A full trademark search and a domain check have not been done. | Kanta Endo | 2026-12-28 | `CO-name-no-groupme-mark`; README and document titles |
 | OI-27 | How long does the Setup Page wait for GroupMe before it reports a timeout? | 10 seconds. | Kanta Endo | 2026-12-28 | `SI-groupme-unavailable` |
 | OI-20 | Does the GroupMe API allow cross-origin requests from a browser, so that Setup can run on the Setup Page instead of the Backend? | Yes. A preflight to `api.groupme.com/v3/groups` returned `Access-Control-Allow-Origin: *`, with `X-Access-Token` among the allowed headers and `GET`, `POST` among the allowed methods. Error responses carry the same headers. Setup moves to the browser. | Research (tested against the API) | 2026-12-24 | SRS `DE-groupme-cors`, section 2.1; README |
 | OI-2 | Must a User log in again for every Scheduled Message, or can one Setup schedule several before the token is discarded? | One login allows any number of Scheduled Messages while the Setup Page stays open. There is no server-side Token Wipe any more. The token is discarded when the User chooses Done or closes the page. | Kanta Endo (adopting browser-only Setup) | 2026-12-24 | `UC-MSG-schedule-message` steps 7–8, `UI-schedule-another`, `FR-AUTH-done` |
