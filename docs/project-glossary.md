@@ -1,7 +1,7 @@
 # Project Glossary
 
 **Project:** GroupMe Scheduled-Send Web App
-**Version:** 0.2
+**Version:** 0.3
 
 ---
 
@@ -19,6 +19,7 @@
 |---|---|---|---|
 | 2026-09-23 | 0.1 | Initial terms from the README | Kanta Endo |
 | 2026-12-24 | 0.2 | Browser-only Setup: removed Session, Session TTL and Token Wipe; added Backend, Callback Page, Setup Page and the Sending status | Kanta Endo |
+| 2026-12-28 | 0.3 | Access Token, Backend: the callback request carries the token to the Backend, which ignores it | Kanta Endo |
 
 ---
 
@@ -26,7 +27,7 @@
 
 ### Access Token
 
-The credential GroupMe issues when a User logs in through OAuth. Anyone holding it can act as that User across their whole GroupMe account. In this system it exists only in the memory of the Setup Page in the User's browser. It is never stored and never sent to the Backend.
+The credential GroupMe issues when a User logs in through OAuth. Anyone holding it can act as that User across their whole GroupMe account. In this system it is kept only in the memory of the Setup Page in the User's browser. It passes through the Backend once, in the callback URL, and the Backend never reads, logs or stores it.
 
 **Not to be confused with:** Bot ID, which only lets its holder post into one Group.
 
@@ -34,7 +35,7 @@ The credential GroupMe issues when a User logs in through OAuth. Anyone holding 
 
 ### Backend
 
-The server side of this system: a small JSON API that stores Scheduled Messages, and the Scheduler that sends them. It never receives an Access Token.
+The server side of this system: a small JSON API that stores Scheduled Messages, and the Scheduler that sends them. It never uses, logs or stores an Access Token.
 
 **Not to be confused with:** the Setup Page, which runs in the User's browser.
 

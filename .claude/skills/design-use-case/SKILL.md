@@ -35,7 +35,7 @@ Design only what the use case and its requirements ask for. If something extra s
 
 ## 4. Write the design
 
-Work on a branch, not on `main`. Write `docs/design/<use-case-id>.md` with the identifier in lowercase, for example `docs/design/uc-auth-log-in.md`. Cite requirements by identifier; don't copy their text.
+Work on the branch `design/<use-case-id>`, created from an up-to-date `main`, for example `design/uc-auth-log-in`. Write `docs/design/<use-case-id>.md` with the identifier in lowercase, for example `docs/design/uc-auth-log-in.md`. Cite requirements by identifier; don't copy their text.
 
 ```markdown
 # Design: <UC-ID>
@@ -92,4 +92,6 @@ Decisions that apply to more than one use case (folder layout, configuration, er
 
 Reread the design as someone who has not seen this conversation. Anything they would have to guess, and could get wrong, belongs in the document.
 
-Show the user what changed and offer to commit it. Then tell them to run `/clear`, followed by `/implement-use-case <UC-ID>`.
+Commit, push the branch, and open a pull request without asking again. Write its description from `.github/PULL_REQUEST_TEMPLATE.md`, with the use case under "Traces to" and the decisions most likely to be wrong under "Reviewer focus". Never merge it yourself.
+
+Show the user what changed and link the pull request. Then tell them to merge it, run `/clear`, and run `/implement-use-case <UC-ID>`.

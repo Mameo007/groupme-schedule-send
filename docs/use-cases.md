@@ -1,7 +1,7 @@
 # Use Cases
 
 **Project:** GroupMe Scheduled-Send Web App
-**Version:** 0.2
+**Version:** 0.3
 
 ---
 
@@ -15,6 +15,7 @@ Use cases are identified as `UC-<AREA>-<slug>`. The area codes are listed in sec
 |---|---|---|---|
 | 2026-09-23 | 0.1 | Initial use cases based on the end-to-end flow in the README | Kanta Endo |
 | 2026-12-24 | 0.2 | Browser-only Setup: AUTH and BOT steps run on the Setup Page, the Backend only stores and sends Scheduled Messages. Removed Session steps and Bot records. Added the Sending status to `UC-SND-send-scheduled-message`. | Kanta Endo |
+| 2026-12-28 | 0.3 | `UC-AUTH-log-in`: corrected what the Backend sees of the Access Token, what a User who declines sees (3a), and added two requirements. Same token correction in `UC-MSG-schedule-message` POST-2. | Kanta Endo |
 
 ---
 
@@ -24,7 +25,7 @@ Use cases are identified as `UC-<AREA>-<slug>`. The area codes are listed in sec
 
 This document describes what a User can accomplish with the GroupMe Scheduled-Send Web App, and what the Scheduler does on its own. It is detailed enough for a developer to know what to build and for a tester to know what to check. Terms with capitals are defined in the [project glossary](project-glossary.md). Requirement identifiers point to the [SRS](software-requirements-specification.md).
 
-In the scenarios, **the Setup Page** means the JavaScript running in the User's browser, and **the Backend** means the server. Steps always say which one acts, because only the Setup Page ever holds the Access Token.
+In the scenarios, **the Setup Page** means the JavaScript running in the User's browser, and **the Backend** means the server. Steps always say which one acts, because only the Setup Page ever uses the Access Token.
 
 ### 1.2 Scope
 
@@ -84,7 +85,7 @@ Several extensions below say the Access Token is lost. That happens whenever the
 **Primary Actor:** User
 **Secondary Actors:** GroupMe (OAuth, Users API)
 **Trigger:** The User chooses "Log in with GroupMe" on the landing page.
-**Description:** The User gives the Setup Page temporary access to their GroupMe account so that Setup can happen. The Access Token stays in the Setup Page's memory and never reaches the Backend.
+**Description:** The User gives the Setup Page temporary access to their GroupMe account so that Setup can happen. The Access Token is kept only in the Setup Page's memory. The Backend sees it once, in the callback request of step 4, and ignores it.
 
 **Preconditions:**
 
@@ -93,8 +94,8 @@ Several extensions below say the Access Token is lost. That happens whenever the
 **Postconditions:**
 
 - POST-1. The Setup Page holds the User's verified Access Token in memory.
-- POST-2. The browser's address bar and history entry no longer contain the Access Token.
-- POST-3. The Access Token is not stored anywhere and has not been sent to the Backend.
+- POST-2. The browser's address bar and the tab's Back and Forward entries no longer contain the Access Token. (The browser's own history list may still have it, see OI-26.)
+- POST-3. The system has not stored or logged the Access Token anywhere, and the Setup Page has not sent it to the Backend.
 
 **Main Success Scenario:**
 
@@ -110,7 +111,7 @@ Several extensions below say the Access Token is lost. That happens whenever the
 **Extensions:**
 
 - **3a. The User declines authorization or leaves GroupMe's page:**
-    - 3a1. No token is issued. If the browser comes back, the landing page is shown.
+    - 3a1. No token is issued. If the User goes back, the landing page is shown. If GroupMe sends the browser to the Setup Page without a token, continue with 4a.
 - **4a. The Setup Page is loaded without an Access Token in the URL:**
     - 4a1. The Setup Page shows the login step and offers to go back to step 1.
 - **6a. GroupMe rejects the Access Token:**
@@ -118,23 +119,26 @@ Several extensions below say the Access Token is lost. That happens whenever the
 - **6b. GroupMe cannot be reached or times out:**
     - 6b1. The Setup Page keeps the token in memory, tells the User that GroupMe is unavailable, and offers to retry step 6.
 - **7a. The name shown is not the User's own GroupMe account (for example, someone tricked the browser into loading the Setup Page with their token):**
-    - 7a1. The User chooses Done. The Setup Page discards the token. Nothing was sent to the Backend.
+    - 7a1. The User chooses Done. The Setup Page discards the token and shows the landing page. It has sent nothing to the Backend.
 
 **Priority:** High
 **Frequency of Use:** Once per visit. One login allows any number of Scheduled Messages until the Access Token is lost.
-**Requirements:** `FR-AUTH-oauth-redirect`, `FR-AUTH-read-token`, `FR-AUTH-verify-token`, `FR-AUTH-revoked-token`, `UI-logged-in-as`, `SEC-token-browser-only`, `SEC-callback-not-logged`, `SEC-referrer-policy`, `SEC-content-security-policy`, `SEC-escape-groupme-data`, `SEC-https-only`, `SI-groupme-oauth`, `SI-groupme-users`
+**Requirements:** `FR-AUTH-oauth-redirect`, `FR-AUTH-read-token`, `FR-AUTH-verify-token`, `FR-AUTH-revoked-token`, `FR-AUTH-done`, `UI-logged-in-as`, `SEC-token-browser-only`, `SEC-callback-not-logged`, `SEC-referrer-policy`, `SEC-content-security-policy`, `SEC-escape-groupme-data`, `SEC-https-only`, `SI-groupme-oauth`, `SI-groupme-users`, `SI-groupme-unavailable`
 
 **Associated Information:**
 
 | Property name | Data type | Validation rule | Security or access concerns | Glossary reference |
 |---|---|---|---|---|
-| access token | string | Required. Checked with GroupMe in step 6. | Only in Setup Page memory. Never stored, never logged, never sent to the Backend. | Access Token |
+| access token | string | Required. Checked with GroupMe in step 6. | Kept only in Setup Page memory. Never stored or logged. The Backend ignores it in the callback request. | Access Token |
 
-On any failure, the Backend has received nothing.
+On any failure, the Backend has stored nothing.
 
 **Related Use Cases:** `UC-BOT-choose-group`: Choose a Group.
 **Assumptions:** `AS-user-has-groupme-account`. GroupMe sends the Access Token to the callback URL as a query parameter.
-**Open Issues:** none
+**Open Issues:**
+
+- Does GroupMe accept a local callback URL for development (OI-25)?
+- Does the browser's history list keep the callback URL with the Access Token (OI-26)?
 
 ---
 
@@ -333,7 +337,7 @@ The only possible partial result is a Bot on GroupMe that the Setup Page did not
 **Postconditions:**
 
 - POST-1. A Scheduled Message with status Pending exists in the Backend for the selected Bot ID.
-- POST-2. The Backend has not received the Access Token.
+- POST-2. The Setup Page has not sent the Access Token to the Backend.
 
 **Main Success Scenario:**
 
