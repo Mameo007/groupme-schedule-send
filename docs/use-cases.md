@@ -137,7 +137,7 @@ On any failure, the Backend has stored nothing.
 **Assumptions:** `AS-user-has-groupme-account`. GroupMe sends the Access Token to the callback URL as a query parameter.
 **Open Issues:**
 
-- Does GroupMe accept a local callback URL for development (OI-25)?
+- Does logging in work with the local callback URL that GroupMe accepted, `https://localhost:8000/setup` (OI-25)?
 - Does the browser's history list keep the callback URL with the Access Token (OI-26)?
 
 ---

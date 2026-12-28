@@ -32,7 +32,7 @@ Use cases keep their own identifiers (`UC-*`), defined in [use-cases.md](use-cas
 | 2026-12-24 | 0.2 | Browser-only Setup: the Access Token never reaches the Backend. Removed Redis, Sessions and APScheduler; the Scheduler polls PostgreSQL. Frontend is static HTML and plain JavaScript. | Kanta Endo |
 | 2026-12-27 | 0.3 | Section 11 rewritten as requirements from the GroupMe API License Agreement: registration, naming, attribution, non-endorsement, TOS consent, privacy policy. | Kanta Endo |
 | 2026-12-28 | 0.4 | From the design of `UC-AUTH-log-in`: the callback request carries the Access Token to the Backend, which must ignore it (sections 1.1, 2.2, 7.4, `SEC-token-browser-only`, `UI-privacy-policy`); logging in starts on the landing page (`FR-AUTH-oauth-redirect`); 10-second timeout (`SI-groupme-unavailable`); hosting must keep query strings out of logs (`OE-hosting-platform`). | Kanta Endo |
-| 2026-12-28 | 0.5 | The app is named Tickpost (`CO-name-no-groupme-mark`, OI-23). | Kanta Endo |
+| 2026-12-28 | 0.5 | The app is named Tickpost (`CO-name-no-groupme-mark`, OI-23). A local callback URL must use HTTPS (`CO-groupme-registration`, OI-25). | Kanta Endo |
 
 ### Requirements removed in 0.2
 
@@ -383,7 +383,7 @@ There is no public API. FastAPI's generated OpenAPI documentation is the referen
 
 Using the GroupMe API means accepting the GroupMe API License Agreement, published on [dev.groupme.com](https://dev.groupme.com), and the [GroupMe Brand Standards](https://dev.groupme.com/brand_standards) it refers to. GroupMe can change either one, or revoke access, at any time without notice (License Agreement §6, §16.2). The requirements below are the parts that shape this system. Section numbers point to the License Agreement as read on 2026-12-27.
 
-- `CO-groupme-registration`: The system shall access the GroupMe API only through an application registered at dev.groupme.com, with the production Setup Page URL as its callback URL (§4.2). A separate registration with a local callback URL may be used for development, if GroupMe accepts one (OI-25). The app's API credentials shall be treated as confidential.
+- `CO-groupme-registration`: The system shall access the GroupMe API only through an application registered at dev.groupme.com, with the production Setup Page URL as its callback URL (§4.2). A separate registration with a local callback URL may be used for development. GroupMe accepts only HTTPS callback URLs, so it is `https://localhost:8000/setup` (OI-25). The app's API credentials shall be treated as confidential.
 - `CO-groupme-terms`: The system shall comply with the GroupMe API License Agreement and the GroupMe Brand Standards. When either changes, the developer shall check this section against the new text.
 - `CO-name-no-groupme-mark`: The app's name, domain name and logo shall not contain "GroupMe" or anything confusingly similar to GroupMe's marks (§5.2). The app's name is Tickpost.
 - `UI-powered-by-groupme`: Every page of the system shall show the notice "powered by GroupMe®" in a prominent location, placed and styled as the GroupMe Brand Standards require (§5.1, OI-24).

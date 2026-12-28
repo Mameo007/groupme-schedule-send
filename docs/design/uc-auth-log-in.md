@@ -69,7 +69,8 @@ All are new.
 | `frontend/css/site.css` | Styling for both pages, usable on a phone | none |
 | `pyproject.toml`, `uv.lock` | Dependencies and `pytest` configuration | none |
 | `Dockerfile`, `compose.yaml`, `env.example` | Running the app | `MNT-compose-up` (in part) |
-| `.gitignore`, `.dockerignore` | Ignore `.env`, `.DS_Store`, `.venv`, caches and test output. Also stop tracking the committed `.DS_Store`. | none |
+| `compose.https.yaml` | Local HTTPS, only for testing the real GroupMe login | `CO-groupme-registration` (in part) |
+| `.gitignore`, `.dockerignore` | Ignore `.env`, `certs/`, `.DS_Store`, `.venv`, caches and test output. Also stop tracking the committed `.DS_Store`. | none |
 | `tests/conftest.py`, `tests/app/test_config.py`, `tests/app/test_pages.py`, `tests/app/test_security.py`, `tests/browser/test_login.py` | See Tests | none |
 
 ## Interfaces and data
@@ -157,6 +158,7 @@ GroupMe wraps results as `{"response": {...}, "meta": {...}}`. A profile whose `
 | `no-store` on `/setup` | Default caching | The browser cache would keep the URL with the token as its key. |
 | Clear the token on `pagehide` | Rely on the page being destroyed | The browser can keep a page in memory and restore it, token included, with the Back button. |
 | Only `401` discards the token | Discard on any error | An outage should not force the User to log in again (6b). |
+| A self-signed certificate for local HTTPS | mkcert | No tool to install and no new certificate authority for the computer to trust. The browser warning is acceptable because only the test of the real login needs HTTPS. |
 | Playwright with a fake GroupMe | Test JavaScript functions alone | Tests every extension in a real browser with the real CSP. |
 
 `FR-AUTH-read-token` says the URL is cleaned "before making any request". The browser has to load the stylesheet and scripts first, so this means before any request made by the Setup Page's code. `Referrer-Policy: no-referrer` keeps the token out of those first requests.
@@ -174,7 +176,7 @@ The app can't redirect HTTP to HTTPS reliably without knowing the proxy in front
 | `app/config.py` | Foundation | Every feature reads its settings here | Missing values stop startup. `HTTPS_ONLY` defaults to true. |
 | `app/main.py` | Foundation | Every feature is added here | The middleware wraps everything. Slash redirects and documentation pages are off. |
 | `frontend/setup.html`, `frontend/index.html`, `frontend/css/site.css`, `frontend/js/setup.js` | Skim | Static text, styling and wiring | The Terms of Service notice is next to the login link. |
-| `pyproject.toml`, `uv.lock`, `Dockerfile`, `compose.yaml`, `env.example`, ignore files | Skim | Setup, easy to see when wrong | No secrets are committed. |
+| `pyproject.toml`, `uv.lock`, `Dockerfile`, `compose.yaml`, `compose.https.yaml`, `env.example`, ignore files | Skim | Setup, easy to see when wrong | No secrets are committed, including the key in `certs/`. |
 
 ## Tests
 
@@ -206,7 +208,7 @@ Browser tests start the real app on a free local port and intercept `https://api
 - Before deleting it, search the browser's history list for `access_token`, and record the result in OI-26.
 - After logging in, choose Done and press Back: the login step appears, not your name.
 - Both pages are readable on a phone-sized screen.
-- After the app is registered (OI-23, OI-25): the full login through GroupMe, including declining. Record what GroupMe does when the User declines.
+- With local HTTPS (see Build order) and the development app's client ID in `.env`: the full login through GroupMe, starting at `https://localhost:8000/`, including declining. Record in OI-25 whether the redirect works, and record what GroupMe does when the User declines.
 
 ## Build order
 
@@ -215,9 +217,18 @@ Browser tests start the real app on a free local port and intercept `https://api
 3. `frontend/js/groupme.js` and `frontend/js/login.js`, with their browser tests. They need a minimal `setup.html`, `index.html` and `setup.js` as stubs.
 4. **Stop for review.**
 5. The final `index.html`, `setup.html`, `site.css` and `setup.js`, with the page content tests
-6. `Dockerfile`, `compose.yaml`, `env.example`, `.dockerignore`
+6. `Dockerfile`, `compose.yaml`, `compose.https.yaml`, `env.example`, `.dockerignore`
 
 Compose sets `HTTPS_ONLY=false` and `GROUPME_CLIENT_ID=${GROUPME_CLIENT_ID:-not-registered}`, so the app starts before it is registered. Only the redirect to GroupMe then fails.
+
+`compose.https.yaml` mounts `certs/` read-only and adds `--ssl-certfile` and `--ssl-keyfile` to the Uvicorn command. It changes nothing else, so `docker compose up` alone still uses plain HTTP. Create the certificate once:
+
+```sh
+mkdir -p certs
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=localhost" \
+  -addext "subjectAltName=DNS:localhost" \
+  -keyout certs/localhost-key.pem -out certs/localhost.pem
+```
 
 ## Changes made during implementation
 
