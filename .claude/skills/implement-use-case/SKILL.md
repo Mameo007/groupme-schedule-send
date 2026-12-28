@@ -29,7 +29,7 @@ Tell the user in a few lines what you will build and which files are critical, t
 
 ## 3. Build the critical code
 
-Work on a branch, not on `main`. Build only the files marked **Foundation** or **Security** in the design's review triage, with their tests. Run those tests. If a critical file can't run without a small part of another file, use the smallest stub that works and say so.
+Work on the branch `implement/<use-case-id>`, created from an up-to-date `main`, for example `implement/uc-auth-log-in`. If the design's pull request is not merged yet, stop and ask the user to merge it first. Build only the files marked **Foundation** or **Security** in the design's review triage, with their tests. Run those tests. If a critical file can't run without a small part of another file, use the smallest stub that works and say so.
 
 Ask before adding a dependency that the design does not name.
 
@@ -82,4 +82,4 @@ Commit, then give the user a final triage of every changed file:
 - **Read now**: critical files that are new or changed since their review
 - **Skim**: everything else, one line each
 
-Also list what is untested, and every document you changed. Ask before pushing or opening a pull request. Write its description from `.github/PULL_REQUEST_TEMPLATE.md`, with the design document under "Traces to" and the critical files under "Reviewer focus". Once the pull request has a number, fill in "Changed in" and "Last changed" in the status document and push that to the same pull request.
+Also list what is untested, and every document you changed. Then push the branch and open a pull request without asking again. Never merge it yourself. Write its description from `.github/PULL_REQUEST_TEMPLATE.md`, with the design document under "Traces to" and the critical files under "Reviewer focus". Once the pull request has a number, fill in "Changed in" and "Last changed" in the status document and push that to the same pull request.

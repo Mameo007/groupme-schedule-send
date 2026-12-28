@@ -27,9 +27,9 @@ This web app schedules GroupMe messages to be posted later through a Bot. Setup 
 
 ## Workflow
 
-1. `/design-use-case <UC-ID>` writes the design.
-2. `/clear` starts a fresh session.
-3. `/implement-use-case <UC-ID>` builds it, and stops for review after the critical code.
+1. `/design-use-case <UC-ID>` writes the design on `design/<use-case-id>`, then pushes it and opens a pull request.
+2. The user merges the design, and `/clear` starts a fresh session.
+3. `/implement-use-case <UC-ID>` builds it on `implement/<use-case-id>`, and stops for review after the critical code. When everything is done, it pushes and opens a pull request.
 
 Update the affected documents in the same pull request as the code.
 
@@ -43,11 +43,13 @@ Update the affected documents in the same pull request as the code.
 
 ## Git
 
-- **Branches:** `<type>/<short-description>` in lowercase with hyphens, for example `feat/uc-auth-log-in`. Pick the type by the main purpose of the change:
-    - `feat`: adds or changes what the app does, such as implementing a use case. Includes its tests and document updates.
+- **Branches:** `<type>/<short-description>` in lowercase with hyphens, for example `implement/uc-auth-log-in`. Pick the type by the main purpose of the change:
+    - `design`: the design of a use case, with the document updates it needs.
+    - `implement`: the implementation of a designed use case. Includes its tests and document updates.
+    - `feat`: any other change that adds to or changes what the app does. Includes its tests and document updates.
     - `fix`: corrects code that doesn't do what the use cases or requirements say.
     - `refactor`: restructures code without changing what the app does.
-    - `docs`: changes only documents, such as requirements, a use case design, or `AGENTS.md`.
+    - `docs`: changes only documents, such as requirements or `AGENTS.md`, outside a use case design.
     - `chore`: everything else that doesn't change what the app does, such as dependencies, Docker, CI, agent skills, or adding missing tests.
 - **Commits:** one imperative sentence, for example "Add the login page". Keep each commit to one change.
 - **Pull requests:** `main` changes only through a pull request. Use [the template](.github/PULL_REQUEST_TEMPLATE.md), and merge with a merge commit, never a squash or rebase, so that the critical code stays in its own commit.
