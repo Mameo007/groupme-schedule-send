@@ -73,6 +73,7 @@ The `scheduled_messages` table in PostgreSQL is the queue. A loop inside the bac
 - [Use cases](docs/use-cases.md)
 - [Project glossary](docs/project-glossary.md)
 - [Open issues](docs/OPEN-ISSUES.md)
+- [Implementation status](docs/implementation-status.md)
 
 ## In Short
 
