@@ -30,7 +30,7 @@ The overall progress of each use case, and what is blocking it.
 
 | Use case | Feature | Status | Reqs done | Blocked by | Last changed |
 |---|---|---|---|---|---|
-| [`UC-AUTH-log-in`](#uc-auth-log-in) | AUTH | Not started | 0/13 | none | none |
+| [`UC-AUTH-log-in`](#uc-auth-log-in) | AUTH | Designed | 0/15 | none | none |
 | [`UC-BOT-choose-group`](#uc-bot-choose-group) | BOT | Not started | 0/5 | none | none |
 | [`UC-BOT-select-existing-bot`](#uc-bot-select-existing-bot) | BOT | Not started | 0/5 | none | none |
 | [`UC-BOT-create-bot`](#uc-bot-create-bot) | BOT | Not started | 0/5 | OI-16 | none |
@@ -46,7 +46,7 @@ The requirements each use case lists, with the files that implement them.
 
 ### UC-AUTH-log-in
 
-The User logs in with GroupMe. See [use-cases.md](use-cases.md).
+The User logs in with GroupMe. See [use-cases.md](use-cases.md) and the [design](design/uc-auth-log-in.md).
 
 | Requirement | Status | Files | Changed in |
 |---|---|---|---|
@@ -54,6 +54,7 @@ The User logs in with GroupMe. See [use-cases.md](use-cases.md).
 | `FR-AUTH-read-token` | Not started | none | none |
 | `FR-AUTH-verify-token` | Not started | none | none |
 | `FR-AUTH-revoked-token` | Not started | none | none |
+| `FR-AUTH-done` | Not started | none | none |
 | `UI-logged-in-as` | Not started | none | none |
 | `SEC-token-browser-only` | Not started | none | none |
 | `SEC-callback-not-logged` | Not started | none | none |
@@ -63,6 +64,7 @@ The User logs in with GroupMe. See [use-cases.md](use-cases.md).
 | `SEC-https-only` | Not started | none | none |
 | `SI-groupme-oauth` | Not started | none | none |
 | `SI-groupme-users` | Not started | none | none |
+| `SI-groupme-unavailable` | Not started | none | none |
 
 ### UC-BOT-choose-group
 
@@ -72,12 +74,12 @@ The User chooses a Group. See [use-cases.md](use-cases.md).
 |---|---|---|---|
 | `FR-GRP-all-groups` | Not started | none | none |
 | `SI-groupme-groups` | Not started | none | none |
-| `SI-groupme-unavailable` | Not started | none | none |
 
 **Shared, tracked elsewhere:**
 
 - `FR-AUTH-revoked-token`: [`UC-AUTH-log-in`](#uc-auth-log-in)
 - `SEC-escape-groupme-data`: [`UC-AUTH-log-in`](#uc-auth-log-in)
+- `SI-groupme-unavailable`: [`UC-AUTH-log-in`](#uc-auth-log-in)
 
 ### UC-BOT-select-existing-bot
 
@@ -92,7 +94,7 @@ The User selects an existing Bot. See [use-cases.md](use-cases.md).
 
 - `FR-AUTH-revoked-token`: [`UC-AUTH-log-in`](#uc-auth-log-in)
 - `SEC-escape-groupme-data`: [`UC-AUTH-log-in`](#uc-auth-log-in)
-- `SI-groupme-unavailable`: [`UC-BOT-choose-group`](#uc-bot-choose-group)
+- `SI-groupme-unavailable`: [`UC-AUTH-log-in`](#uc-auth-log-in)
 
 ### UC-BOT-create-bot
 
@@ -107,7 +109,7 @@ The User creates a Bot. See [use-cases.md](use-cases.md).
 
 - `FR-AUTH-revoked-token`: [`UC-AUTH-log-in`](#uc-auth-log-in)
 - `SI-groupme-bots`: [`UC-BOT-select-existing-bot`](#uc-bot-select-existing-bot)
-- `SI-groupme-unavailable`: [`UC-BOT-choose-group`](#uc-bot-choose-group)
+- `SI-groupme-unavailable`: [`UC-AUTH-log-in`](#uc-auth-log-in)
 
 ### UC-MSG-schedule-message
 
@@ -115,7 +117,6 @@ The User schedules a message. See [use-cases.md](use-cases.md).
 
 | Requirement | Status | Files | Changed in |
 |---|---|---|---|
-| `FR-AUTH-done` | Not started | none | none |
 | `FR-MSG-api-fields` | Not started | none | none |
 | `FR-MSG-bot-id-format` | Not started | none | none |
 | `FR-MSG-future-send-time` | Not started | none | none |
@@ -131,6 +132,7 @@ The User schedules a message. See [use-cases.md](use-cases.md).
 
 **Shared, tracked elsewhere:**
 
+- `FR-AUTH-done`: [`UC-AUTH-log-in`](#uc-auth-log-in)
 - `SEC-token-browser-only`: [`UC-AUTH-log-in`](#uc-auth-log-in)
 
 ### UC-SND-send-scheduled-message

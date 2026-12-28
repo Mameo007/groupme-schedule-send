@@ -1,7 +1,7 @@
 # Software Requirements Specification
 
 **Project:** GroupMe Scheduled-Send Web App
-**Version:** 0.3
+**Version:** 0.4
 
 ---
 
@@ -31,6 +31,7 @@ Use cases keep their own identifiers (`UC-*`), defined in [use-cases.md](use-cas
 | 2026-09-23 | 0.1 | Initial draft from the README | Kanta Endo |
 | 2026-12-24 | 0.2 | Browser-only Setup: the Access Token never reaches the Backend. Removed Redis, Sessions and APScheduler; the Scheduler polls PostgreSQL. Frontend is static HTML and plain JavaScript. | Kanta Endo |
 | 2026-12-27 | 0.3 | Section 11 rewritten as requirements from the GroupMe API License Agreement: registration, naming, attribution, non-endorsement, TOS consent, privacy policy. | Kanta Endo |
+| 2026-12-28 | 0.4 | From the design of `UC-AUTH-log-in`: the callback request carries the Access Token to the Backend, which must ignore it (sections 1.1, 2.2, 7.4, `SEC-token-browser-only`, `UI-privacy-policy`); logging in starts on the landing page (`FR-AUTH-oauth-redirect`); 10-second timeout (`SI-groupme-unavailable`); hosting must keep query strings out of logs (`OE-hosting-platform`). | Kanta Endo |
 
 ### Requirements removed in 0.2
 
@@ -44,7 +45,7 @@ These identifiers are retired and must not be reused: `FR-AUTH-require-session`,
 
 GroupMe cannot schedule a message to be sent later. Its API has no delayed-send endpoint and no `scheduled_at` field. This web app fills that gap. A GroupMe User logs in, picks a Group, picks or creates a Bot in that Group, writes a message, and chooses when it should go out. When that time comes, a background Scheduler posts the message through the Bot.
 
-The whole design is built around one constraint: do the job with as little standing access to the User's GroupMe account as possible. The User's Access Token is needed only during Setup, and Setup runs entirely in the User's browser on the Setup Page. The Backend never receives the token. It stores only Bot IDs and message details, and sends later through the Bots API, which needs only a Bot ID.
+The whole design is built around one constraint: do the job with as little standing access to the User's GroupMe account as possible. The User's Access Token is needed only during Setup, and Setup runs entirely in the User's browser on the Setup Page. The Backend sees the token only in the callback request that GroupMe sends the browser to, and never reads, logs or stores it. It stores only Bot IDs and message details, and sends later through the Bots API, which needs only a Bot ID.
 
 ### 1.2 The purpose of this document
 
@@ -98,12 +99,12 @@ flowchart LR
 
 There is no administrator role in this release. The developer maintains the deployment, which has no in-app functions.
 
-The Backend cannot tell a User apart from anyone else who calls its API, because it has no accounts and sees no token. Anyone who already has a Bot ID can schedule posts through it. That gives them nothing they could not already do by posting through the Bot directly, but it means the API must be protected against abuse (`SEC-rate-limit`).
+The Backend cannot tell a User apart from anyone else who calls its API, because it has no accounts and its API receives no token. Anyone who already has a Bot ID can schedule posts through it. That gives them nothing they could not already do by posting through the Bot directly, but it means the API must be protected against abuse (`SEC-rate-limit`).
 
 ### 2.3 Operating environment
 
 - `OE-container-runtime`: The Backend and PostgreSQL shall run as Docker containers defined in one Docker Compose configuration.
-- `OE-hosting-platform`: The Backend shall run on a hosting platform that keeps its process running continuously (see `AVL-scheduler-always-on`). Which platform is not decided yet. Railway, Fly.io, Oracle Cloud Free Tier, and a low-cost VPS (Hetzner/DigitalOcean) are the candidates.
+- `OE-hosting-platform`: The Backend shall run on a hosting platform that keeps its process running continuously (see `AVL-scheduler-always-on`) and that can keep query strings out of its own logs (see `SEC-callback-not-logged`). Which platform is not decided yet. Railway, Fly.io, Oracle Cloud Free Tier, and a low-cost VPS (Hetzner/DigitalOcean) are the candidates.
 - `OE-supported-browsers`: The Setup Page shall work correctly on _[browsers and versions to be decided]_. It needs `fetch`, `Intl.DateTimeFormat` and `history.replaceState`, which every current browser has.
 
 ### 2.4 Design and implementation constraints
@@ -174,7 +175,7 @@ Most of the system's behavior is specified as use cases in [use-cases.md](use-ca
 
 #### Authentication (Setup Page)
 
-- `FR-AUTH-oauth-redirect`: When the User chooses to log in, the Setup Page shall send the browser to GroupMe's OAuth authorization page with the app's registered client ID.
+- `FR-AUTH-oauth-redirect`: When the User chooses to log in on the landing page, the system shall send the browser to GroupMe's OAuth authorization page with the app's registered client ID.
 - `FR-AUTH-read-token`: When the Setup Page loads with an Access Token in its URL, it shall read the token into memory and replace the URL with one that has no token (`history.replaceState`) before making any request.
 - `FR-AUTH-verify-token`: When the Setup Page has read an Access Token, it shall check the token by fetching the User's GroupMe profile, and shall show the User's GroupMe name before showing any Groups.
 - `FR-AUTH-revoked-token`: If GroupMe answers any Setup call with an unauthorized error, then the Setup Page shall discard the Access Token and show the login step.
@@ -280,7 +281,7 @@ None in this release.
 ### 7.4 Data acquisition, integrity, retention, and disposal
 
 - **Acquisition:** Group and Bot data come from GroupMe, read by the Setup Page and never stored. The Bot ID, text, Send Time and time zone are submitted by the Setup Page.
-- **Access Tokens:** never acquired by the Backend. See `SEC-token-browser-only`.
+- **Access Tokens:** present in the callback request, but never read, logged or stored by the Backend. See `SEC-token-browser-only`.
 - **Scheduled Messages:** how long Sent and Failed Scheduled Messages, and the Bot IDs in them, are kept has not been decided (OI-8).
 
 ---
@@ -305,7 +306,7 @@ None.
 - `SI-groupme-users`: The Setup Page shall check the Access Token and get the User's name through the GroupMe Users API.
 - `SI-groupme-groups`: The Setup Page shall list the User's Groups through the GroupMe Groups API.
 - `SI-groupme-bots`: The Setup Page shall list and create Bots through the GroupMe Bots API, sending the Access Token in the `X-Access-Token` header. The Scheduler shall post messages through the Bots API using only the Bot ID.
-- `SI-groupme-unavailable`: If a GroupMe call fails or times out during Setup, then the Setup Page shall show the User an error that lets them retry.
+- `SI-groupme-unavailable`: If a GroupMe call fails, or has not finished after 10 seconds, during Setup, then the Setup Page shall show the User an error that lets them retry.
 - `SI-backend-api`: The Backend shall expose a JSON API to the Setup Page. In the MVP it has one endpoint, to create a Scheduled Message. FastAPI's generated OpenAPI documentation is its reference.
 
 ### 8.4 API document
@@ -331,7 +332,7 @@ There is no public API. FastAPI's generated OpenAPI documentation is the referen
 
 ### 9.3 Security
 
-- `SEC-token-browser-only`: The Access Token shall exist only in the Setup Page's JavaScript memory. The Setup Page shall never write it to `localStorage`, `sessionStorage`, IndexedDB or cookies, and shall never send it to the Backend.
+- `SEC-token-browser-only`: The Access Token shall be kept only in the Setup Page's JavaScript memory. The Setup Page shall never write it to `localStorage`, `sessionStorage`, IndexedDB or cookies, and shall never send it to the Backend. The Backend shall never read or store the token that GroupMe's callback puts in the query string of the request for the Setup Page.
 - `SEC-callback-not-logged`: The Backend, and any proxy or platform in front of it, shall not log the query string of requests to the Setup Page, because the OAuth callback carries the Access Token there.
 - `SEC-referrer-policy`: The Setup Page shall be served with `Referrer-Policy: no-referrer`, so that the callback URL is never sent to another site.
 - `SEC-content-security-policy`: The Setup Page shall be served with a Content Security Policy that allows scripts only from the app's own origin and network requests only to the app's own origin and `api.groupme.com`.
@@ -381,13 +382,13 @@ There is no public API. FastAPI's generated OpenAPI documentation is the referen
 
 Using the GroupMe API means accepting the GroupMe API License Agreement, published on [dev.groupme.com](https://dev.groupme.com), and the [GroupMe Brand Standards](https://dev.groupme.com/brand_standards) it refers to. GroupMe can change either one, or revoke access, at any time without notice (License Agreement §6, §16.2). The requirements below are the parts that shape this system. Section numbers point to the License Agreement as read on 2026-12-27.
 
-- `CO-groupme-registration`: The system shall access the GroupMe API only through an application registered at dev.groupme.com, with the production Setup Page URL as its callback URL (§4.2). A separate registration with a local callback URL may be used for development. The app's API credentials shall be treated as confidential.
+- `CO-groupme-registration`: The system shall access the GroupMe API only through an application registered at dev.groupme.com, with the production Setup Page URL as its callback URL (§4.2). A separate registration with a local callback URL may be used for development, if GroupMe accepts one (OI-25). The app's API credentials shall be treated as confidential.
 - `CO-groupme-terms`: The system shall comply with the GroupMe API License Agreement and the GroupMe Brand Standards. When either changes, the developer shall check this section against the new text.
 - `CO-name-no-groupme-mark`: The app's name, domain name and logo shall not contain "GroupMe" or anything confusingly similar to GroupMe's marks (§5.2). "GroupMe Scheduled-Send Web App" is a working title only and does not meet this. The final name is not decided (OI-23).
 - `UI-powered-by-groupme`: Every page of the system shall show the notice "powered by GroupMe®" in a prominent location, placed and styled as the GroupMe Brand Standards require (§5.1, OI-24).
 - `UI-not-endorsed`: Every page of the system shall state that the app is not built or endorsed by GroupMe (§5.2, §5.3).
 - `UI-groupme-tos-consent`: Before the browser is sent to GroupMe's authorization page (`FR-AUTH-oauth-redirect`), the landing page shall tell the User that logging in means agreeing to [GroupMe's Terms of Service](https://groupme.com/terms), with a link to them (§12(iv)).
-- `UI-privacy-policy`: The system shall publish a privacy policy, linked from every page, that says what the Backend stores (Bot IDs, message text, Send Times, time zones, and client IP addresses used for `SEC-rate-limit`), how long it keeps them (OI-8), and that data is shared with GroupMe to post messages. It shall be no less protective of Users than GroupMe's own privacy policy (§10.2).
+- `UI-privacy-policy`: The system shall publish a privacy policy, linked from every page, that says what the Backend stores (Bot IDs, message text, Send Times, time zones, and client IP addresses used for `SEC-rate-limit`), how long it keeps them (OI-8), that the Access Token passes through the Backend once in the login callback without being logged or stored, and that data is shared with GroupMe to post messages. It shall be no less protective of Users than GroupMe's own privacy policy (§10.2).
 - `CO-genuine-posts`: The system shall post only Scheduled Messages that a User wrote and explicitly scheduled. It shall never post anything on its own, such as a notice that a User started using the app (§4.13).
 - `CO-no-groupme-user-data`: The Backend shall not store GroupMe User Information (names, user IDs, Group memberships) or Access Tokens (§4.16, §10.1). `SEC-token-browser-only` and section 7.2 already ensure this. Any change that stores such data must first be checked against §4.16, which allows at most one month.
 - `CO-report-security-flaws`: If the developer finds a security flaw in GroupMe, or suspects unauthorized use of the app's API credentials, they shall report it to `ops@groupme.com` before any public disclosure (§4.7).

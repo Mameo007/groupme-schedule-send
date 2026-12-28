@@ -28,10 +28,10 @@ GroupMe's API allows cross-origin requests from browsers (`Access-Control-Allow-
 3. The setup page's JavaScript reads the token into memory and removes it from the address bar.
 4. The page calls GroupMe directly to show the user's groups, list their bots in the chosen group, or create a new bot.
 5. The user writes a message and picks a send time. The page sends **only** the bot ID, the text and the send time to the app's backend.
-6. When the user closes the tab or clicks "Done", the token is gone. It was never written to storage and never sent to the backend.
+6. When the user closes the tab or clicks "Done", the token is gone. It was never written to storage, and the page never sent it to the backend.
 7. A background scheduler in the backend posts each message through its bot when it is due — no user credentials involved.
 
-The backend never receives, stores or uses a user token, so there is no session store, no token TTL and no "wipe the token" step to get right. The user can schedule as many messages as they like while the page is open.
+The backend does see the token once: GroupMe puts it in the callback URL, so it is part of the browser's request for the setup page. The backend never reads, logs or stores it there, and the hosting platform must not log it either. So there is no session store, no token TTL and no "wipe the token" step to get right. The user can schedule as many messages as they like while the page is open.
 
 ## Sending Reliably
 
@@ -77,4 +77,4 @@ The `scheduled_messages` table in PostgreSQL is the queue. A loop inside the bac
 
 ## In Short
 
-A small app that plugs a real gap in GroupMe's API, built around one central constraint: do the job with the least possible standing access to the user's account. The user's token never leaves their browser; the server holds only bot IDs.
+A small app that plugs a real gap in GroupMe's API, built around one central constraint: do the job with the least possible standing access to the user's account. The user's token is kept only in their browser; the server holds only bot IDs.

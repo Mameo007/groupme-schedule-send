@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This web app schedules GroupMe messages to be posted later through a Bot. Setup runs entirely in the User's browser, which is the only place the Access Token ever exists. The Backend stores Bot IDs and messages, and sends them at their Send Time.
+This web app schedules GroupMe messages to be posted later through a Bot. Setup runs entirely in the User's browser, which is the only place the Access Token is kept. The Backend sees it once, in the callback URL, and must ignore it. The Backend stores Bot IDs and messages, and sends them at their Send Time.
 
 ## Documents
 
@@ -17,7 +17,7 @@ This web app schedules GroupMe messages to be posted later through a Bot. Setup 
 
 ## Rules
 
-- Never send the Access Token to the Backend, store it anywhere, or log it (`SEC-token-browser-only`, `SEC-callback-not-logged`).
+- Never send the Access Token to the Backend, store it anywhere, or log it. The one unavoidable exception is GroupMe's callback request to `/setup`, whose query string the Backend never reads or logs (`SEC-token-browser-only`, `SEC-callback-not-logged`).
 - Never log a Bot ID or return one from the API (`SEC-bot-id-confidential`).
 - Never post a Scheduled Message more than once (`ROB-at-most-once`).
 - Keep the frontend to static HTML, CSS and plain JavaScript, with no build step and no third-party scripts (`CO-frontend-static`).
@@ -36,7 +36,7 @@ Update the affected documents in the same pull request as the code.
 ## Code structure
 
 - Organize by feature, not by technical layer. A feature's endpoint, validation and model live together.
-- Logging in and Group and Bot setup (`AUTH`, `BOT`) are browser-only and have no Backend code. The Backend features are scheduling (`MSG`) and sending (`SND`).
+- Logging in and Group and Bot setup (`AUTH`, `BOT`) are browser-only. Their only Backend code serves the pages and redirects `/login` to GroupMe; it never handles the Access Token. The Backend features are scheduling (`MSG`) and sending (`SND`).
 - Sending may depend on scheduling, never the other way around.
 - Shared code holds only what several features use.
 - Tests mirror the structure of the code they test.
