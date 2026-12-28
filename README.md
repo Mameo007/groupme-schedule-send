@@ -1,4 +1,4 @@
-# GroupMe Scheduled-Send Web App
+# Tickpost
 
 ## The Problem
 

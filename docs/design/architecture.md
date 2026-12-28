@@ -1,6 +1,6 @@
 # Architecture
 
-**Project:** GroupMe Scheduled-Send Web App
+**Project:** Tickpost
 
 ---
 
@@ -41,6 +41,7 @@ tests/
 - Playwright tests run in Chromium until OI-12 decides the supported browsers.
 - The app always starts through the factory: `uvicorn --factory app.main:create_app`.
 - `docker compose up` starts everything. It contains only the app until `UC-MSG-schedule-message` adds PostgreSQL.
+- Local development uses plain HTTP, except to test the real GroupMe login. GroupMe accepts only HTTPS callback URLs, so that test uses `docker compose -f compose.yaml -f compose.https.yaml up`, which serves `https://localhost:8000` with a self-signed certificate from `certs/`. The certificate and key are never committed or copied into the image. `HTTPS_ONLY` stays `false`, because an HSTS header would make the browser force HTTPS on every localhost port.
 
 ## Configuration
 

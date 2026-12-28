@@ -1,6 +1,6 @@
 # Use Cases
 
-**Project:** GroupMe Scheduled-Send Web App
+**Project:** Tickpost
 **Version:** 0.3
 
 ---
@@ -23,7 +23,7 @@ Use cases are identified as `UC-<AREA>-<slug>`. The area codes are listed in sec
 
 ### 1.1 Purpose
 
-This document describes what a User can accomplish with the GroupMe Scheduled-Send Web App, and what the Scheduler does on its own. It is detailed enough for a developer to know what to build and for a tester to know what to check. Terms with capitals are defined in the [project glossary](project-glossary.md). Requirement identifiers point to the [SRS](software-requirements-specification.md).
+This document describes what a User can accomplish with Tickpost, and what the Scheduler does on its own. It is detailed enough for a developer to know what to build and for a tester to know what to check. Terms with capitals are defined in the [project glossary](project-glossary.md). Requirement identifiers point to the [SRS](software-requirements-specification.md).
 
 In the scenarios, **the Setup Page** means the JavaScript running in the User's browser, and **the Backend** means the server. Steps always say which one acts, because only the Setup Page ever uses the Access Token.
 
@@ -137,7 +137,7 @@ On any failure, the Backend has stored nothing.
 **Assumptions:** `AS-user-has-groupme-account`. GroupMe sends the Access Token to the callback URL as a query parameter.
 **Open Issues:**
 
-- Does GroupMe accept a local callback URL for development (OI-25)?
+- Does logging in work with the local callback URL that GroupMe accepted, `https://localhost:8000/setup` (OI-25)?
 - Does the browser's history list keep the callback URL with the Access Token (OI-26)?
 
 ---

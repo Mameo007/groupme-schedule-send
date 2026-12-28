@@ -1,6 +1,6 @@
 # Implementation Status
 
-**Project:** GroupMe Scheduled-Send Web App
+**Project:** Tickpost
 
 ---
 
@@ -174,7 +174,7 @@ The SRS requirements that appear nowhere in this document are left out on purpos
 | `UI-not-endorsed` | Not started | none | none | none |
 | `UI-groupme-tos-consent` | Not started | none | none | none |
 | `UI-privacy-policy` | Not started | none | OI-8 | none |
-| `CO-groupme-registration` | Not started | none | OI-23 | none |
-| `CO-name-no-groupme-mark` | Not started | none | OI-23 | none |
+| `CO-groupme-registration` | Not started | none | none | none |
+| `CO-name-no-groupme-mark` | Not started | none | none | none |
 | `OE-hosting-platform` | Not started | none | OI-10 | none |
 | `DI-due-index` | Not started | none | none | none |

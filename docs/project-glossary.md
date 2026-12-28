@@ -1,6 +1,6 @@
 # Project Glossary
 
-**Project:** GroupMe Scheduled-Send Web App
+**Project:** Tickpost
 **Version:** 0.3
 
 ---
